@@ -18,6 +18,17 @@
 #include <QCloseEvent>
 #include <QCursor>
 #include <QDebug>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QVBoxLayout>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -27,6 +38,7 @@ MainWindow::MainWindow(QWidget *parent)
     , timerGUI(new QTimer(this))
     , timerCommand(new QTimer(this))
     , timerReapplyConfig(new QTimer(this))
+    , timerVoicemeeter(new QTimer(this))
     , API(HeadsetControlAPI(HEADSETCONTROL_DIRECTORY))
 {
     qDebug() << "Headsetcontrol";
@@ -49,6 +61,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     setupTrayIcon();
     ui->setupUi(this);
+    setupVoicemeeterTab();
     bindEvents();
 
     updateIconsTheme();
@@ -69,6 +82,9 @@ MainWindow::MainWindow(QWidget *parent)
     if (settings.reapplyAtInterval) {
         timerReapplyConfig->start(settings.reapplyConfigInterval * 1000);
     }
+
+    connect(timerVoicemeeter, &QTimer::timeout, this, &MainWindow::updateVoicemeeterChatMix);
+    configureVoicemeeter();
 }
 
 void sobstituteArgs(QStringList &args, const Device* device){
@@ -96,14 +112,220 @@ void MainWindow::sendCommand(){
     qDebug() << "ExitCode:\t" << proc->exitCode();
 }
 
+
+void MainWindow::configureVoicemeeter()
+{
+    voicemeeterController.configure(settings);
+    timerVoicemeeter->stop();
+    if (settings.voicemeeterEnabled)
+        timerVoicemeeter->start(qBound(20, settings.voicemeeterUpdateIntervalMs, 1000));
+}
+
+void MainWindow::updateVoicemeeterChatMix()
+{
+    if (!settings.voicemeeterEnabled || selectedDevice == nullptr) return;
+    API.updateChatMix();
+    selectedDevice = API.getSelectedDevice();
+    if (selectedDevice == nullptr || selectedDevice->chatmix < 0) return;
+    if (!voicemeeterController.applyChatMix(selectedDevice->chatmix)) {
+        const QString error = voicemeeterController.lastError();
+        if (!error.isEmpty() && error != lastVoicemeeterError) {
+            qWarning() << "Voicemeeter:" << error;
+            updateVoicemeeterStatus(error);
+            sendAppNotification(tr("Voicemeeter ChatMix"), error, "headphones");
+            lastVoicemeeterError = error;
+        }
+    } else {
+        lastVoicemeeterError.clear();
+        updateVoicemeeterStatus(tr("Connected — ChatMix %1").arg(selectedDevice->chatmix));
+    }
+}
+
+
+void MainWindow::setupVoicemeeterTab()
+{
+    QWidget *tab = new QWidget(ui->tabWidget);
+    QVBoxLayout *layout = new QVBoxLayout(tab);
+
+    QGroupBox *connectionGroup = new QGroupBox(tr("Voicemeeter ChatMix"), tab);
+    QVBoxLayout *connectionLayout = new QVBoxLayout(connectionGroup);
+    QHBoxLayout *controls = new QHBoxLayout();
+
+    voicemeeterEnabledCheckBox = new QCheckBox(tr("Enable integration"), connectionGroup);
+    voicemeeterEnabledCheckBox->setChecked(settings.voicemeeterEnabled);
+    voicemeeterInvertCheckBox = new QCheckBox(tr("Invert ChatMix"), connectionGroup);
+    voicemeeterInvertCheckBox->setChecked(settings.voicemeeterInvert);
+    voicemeeterIntervalSpinBox = new QSpinBox(connectionGroup);
+    voicemeeterIntervalSpinBox->setRange(20, 1000);
+    voicemeeterIntervalSpinBox->setSuffix(tr(" ms"));
+    voicemeeterIntervalSpinBox->setValue(settings.voicemeeterUpdateIntervalMs);
+    voicemeeterDeadbandSpinBox = new QSpinBox(connectionGroup);
+    voicemeeterDeadbandSpinBox->setRange(0, 16);
+    voicemeeterDeadbandSpinBox->setValue(settings.voicemeeterDeadband);
+
+    controls->addWidget(voicemeeterEnabledCheckBox);
+    controls->addWidget(voicemeeterInvertCheckBox);
+    controls->addWidget(new QLabel(tr("Update:"), connectionGroup));
+    controls->addWidget(voicemeeterIntervalSpinBox);
+    controls->addWidget(new QLabel(tr("Deadband:"), connectionGroup));
+    controls->addWidget(voicemeeterDeadbandSpinBox);
+    controls->addStretch();
+    connectionLayout->addLayout(controls);
+
+    voicemeeterStatusLabel = new QLabel(tr("Disabled"), connectionGroup);
+    voicemeeterStatusLabel->setWordWrap(true);
+    connectionLayout->addWidget(voicemeeterStatusLabel);
+    layout->addWidget(connectionGroup);
+
+    QHBoxLayout *profiles = new QHBoxLayout();
+    voicemeeterProfileComboBox = new QComboBox(tab);
+    for (const VoicemeeterProfile &profile : settings.voicemeeterProfiles)
+        voicemeeterProfileComboBox->addItem(profile.name);
+    QPushButton *addProfile = new QPushButton(tr("Add Profile"), tab);
+    QPushButton *removeProfile = new QPushButton(tr("Remove Profile"), tab);
+    profiles->addWidget(new QLabel(tr("Profile:"), tab));
+    profiles->addWidget(voicemeeterProfileComboBox, 1);
+    profiles->addWidget(addProfile);
+    profiles->addWidget(removeProfile);
+    layout->addLayout(profiles);
+
+    voicemeeterMappingTable = new QTableWidget(0, 5, tab);
+    voicemeeterMappingTable->setHorizontalHeaderLabels({tr("Enabled"), tr("Strip"), tr("Left dB"), tr("Center dB"), tr("Right dB")});
+    voicemeeterMappingTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    voicemeeterMappingTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    layout->addWidget(voicemeeterMappingTable, 1);
+
+    QHBoxLayout *buttons = new QHBoxLayout();
+    QPushButton *addStrip = new QPushButton(tr("Add Strip"), tab);
+    QPushButton *removeStrip = new QPushButton(tr("Remove Strip"), tab);
+    QPushButton *save = new QPushButton(tr("Save && Apply"), tab);
+    buttons->addWidget(addStrip);
+    buttons->addWidget(removeStrip);
+    buttons->addStretch();
+    buttons->addWidget(save);
+    layout->addLayout(buttons);
+
+    int activeIndex = voicemeeterProfileComboBox->findText(settings.voicemeeterActiveProfile);
+    if (activeIndex < 0) activeIndex = 0;
+    voicemeeterProfileComboBox->setCurrentIndex(activeIndex);
+    loadVoicemeeterProfile(activeIndex);
+
+    connect(voicemeeterProfileComboBox, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
+        saveCurrentVoicemeeterProfile();
+        loadVoicemeeterProfile(index);
+    });
+    connect(addProfile, &QPushButton::clicked, this, &MainWindow::addVoicemeeterProfile);
+    connect(removeProfile, &QPushButton::clicked, this, &MainWindow::removeVoicemeeterProfile);
+    connect(addStrip, &QPushButton::clicked, this, &MainWindow::addVoicemeeterMapping);
+    connect(removeStrip, &QPushButton::clicked, this, &MainWindow::removeVoicemeeterMapping);
+    connect(save, &QPushButton::clicked, this, &MainWindow::saveVoicemeeterSettings);
+
+    ui->tabWidget->addTab(tab, tr("Voicemeeter"));
+    updateVoicemeeterStatus(settings.voicemeeterEnabled ? tr("Ready") : tr("Disabled"));
+}
+
+void MainWindow::loadVoicemeeterProfile(int index)
+{
+    loadedVoicemeeterProfile = index;
+    voicemeeterMappingTable->setRowCount(0);
+    if (index < 0 || index >= settings.voicemeeterProfiles.size()) return;
+    for (const VoicemeeterStripMapping &mapping : settings.voicemeeterProfiles[index].mappings) {
+        int row = voicemeeterMappingTable->rowCount();
+        voicemeeterMappingTable->insertRow(row);
+        QTableWidgetItem *enabled = new QTableWidgetItem();
+        enabled->setCheckState(mapping.enabled ? Qt::Checked : Qt::Unchecked);
+        voicemeeterMappingTable->setItem(row, 0, enabled);
+        voicemeeterMappingTable->setItem(row, 1, new QTableWidgetItem(QString::number(mapping.strip)));
+        voicemeeterMappingTable->setItem(row, 2, new QTableWidgetItem(QString::number(mapping.leftGainDb)));
+        voicemeeterMappingTable->setItem(row, 3, new QTableWidgetItem(QString::number(mapping.centerGainDb)));
+        voicemeeterMappingTable->setItem(row, 4, new QTableWidgetItem(QString::number(mapping.rightGainDb)));
+    }
+}
+
+void MainWindow::saveCurrentVoicemeeterProfile()
+{
+    if (loadedVoicemeeterProfile < 0 || loadedVoicemeeterProfile >= settings.voicemeeterProfiles.size()) return;
+    QList<VoicemeeterStripMapping> mappings;
+    for (int row = 0; row < voicemeeterMappingTable->rowCount(); ++row) {
+        VoicemeeterStripMapping mapping;
+        mapping.enabled = voicemeeterMappingTable->item(row, 0) && voicemeeterMappingTable->item(row, 0)->checkState() == Qt::Checked;
+        mapping.strip = qMax(0, voicemeeterMappingTable->item(row, 1) ? voicemeeterMappingTable->item(row, 1)->text().toInt() : 0);
+        mapping.leftGainDb = qBound(-60.0, voicemeeterMappingTable->item(row, 2) ? voicemeeterMappingTable->item(row, 2)->text().toDouble() : 0.0, 12.0);
+        mapping.centerGainDb = qBound(-60.0, voicemeeterMappingTable->item(row, 3) ? voicemeeterMappingTable->item(row, 3)->text().toDouble() : 0.0, 12.0);
+        mapping.rightGainDb = qBound(-60.0, voicemeeterMappingTable->item(row, 4) ? voicemeeterMappingTable->item(row, 4)->text().toDouble() : 0.0, 12.0);
+        mappings.append(mapping);
+    }
+    settings.voicemeeterProfiles[loadedVoicemeeterProfile].mappings = mappings;
+}
+
+void MainWindow::addVoicemeeterProfile()
+{
+    bool ok = false;
+    QString name = QInputDialog::getText(this, tr("New Voicemeeter Profile"), tr("Profile name:"), QLineEdit::Normal, tr("New Profile"), &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    saveCurrentVoicemeeterProfile();
+    VoicemeeterProfile profile;
+    profile.name = name;
+    settings.voicemeeterProfiles.append(profile);
+    voicemeeterProfileComboBox->addItem(name);
+    voicemeeterProfileComboBox->setCurrentIndex(voicemeeterProfileComboBox->count() - 1);
+}
+
+void MainWindow::removeVoicemeeterProfile()
+{
+    if (settings.voicemeeterProfiles.size() <= 1) return;
+    int index = voicemeeterProfileComboBox->currentIndex();
+    settings.voicemeeterProfiles.removeAt(index);
+    voicemeeterProfileComboBox->removeItem(index);
+    loadVoicemeeterProfile(voicemeeterProfileComboBox->currentIndex());
+}
+
+void MainWindow::addVoicemeeterMapping()
+{
+    int row = voicemeeterMappingTable->rowCount();
+    voicemeeterMappingTable->insertRow(row);
+    QTableWidgetItem *enabled = new QTableWidgetItem();
+    enabled->setCheckState(Qt::Checked);
+    voicemeeterMappingTable->setItem(row, 0, enabled);
+    for (int column = 1; column < 5; ++column)
+        voicemeeterMappingTable->setItem(row, column, new QTableWidgetItem("0"));
+}
+
+void MainWindow::removeVoicemeeterMapping()
+{
+    int row = voicemeeterMappingTable->currentRow();
+    if (row >= 0) voicemeeterMappingTable->removeRow(row);
+}
+
+void MainWindow::saveVoicemeeterSettings()
+{
+    saveCurrentVoicemeeterProfile();
+    settings.voicemeeterEnabled = voicemeeterEnabledCheckBox->isChecked();
+    settings.voicemeeterInvert = voicemeeterInvertCheckBox->isChecked();
+    settings.voicemeeterUpdateIntervalMs = voicemeeterIntervalSpinBox->value();
+    settings.voicemeeterDeadband = voicemeeterDeadbandSpinBox->value();
+    settings.voicemeeterActiveProfile = voicemeeterProfileComboBox->currentText();
+    saveSettingstoFile(settings, PROGRAM_SETTINGS_FILEPATH);
+    configureVoicemeeter();
+    updateVoicemeeterStatus(settings.voicemeeterEnabled ? tr("Settings saved — waiting for ChatMix") : tr("Disabled"));
+}
+
+void MainWindow::updateVoicemeeterStatus(const QString &text)
+{
+    if (voicemeeterStatusLabel)
+        voicemeeterStatusLabel->setText(tr("Status: %1").arg(text));
+}
+
 MainWindow::~MainWindow()
 {
     timerGUI->stop();
     timerCommand->stop();
     timerReapplyConfig->stop();
+    timerVoicemeeter->stop();
     delete timerGUI;
     delete timerCommand;
     delete timerReapplyConfig;
+    delete timerVoicemeeter;
     delete trayMenu;
     delete trayIcon;
     delete ui;
@@ -916,7 +1138,14 @@ void MainWindow::editProgramSetting()
     SettingsWindow *settingsW = new SettingsWindow(settings, this);
     connect(settingsW, &SettingsWindow::requestUpdate, this, &MainWindow::updateHeadsetControl);
     if (settingsW->exec() == QDialog::Accepted) {
-        settings = settingsW->getSettings();
+        Settings updatedSettings = settingsW->getSettings();
+        updatedSettings.voicemeeterEnabled = settings.voicemeeterEnabled;
+        updatedSettings.voicemeeterInvert = settings.voicemeeterInvert;
+        updatedSettings.voicemeeterUpdateIntervalMs = settings.voicemeeterUpdateIntervalMs;
+        updatedSettings.voicemeeterDeadband = settings.voicemeeterDeadband;
+        updatedSettings.voicemeeterActiveProfile = settings.voicemeeterActiveProfile;
+        updatedSettings.voicemeeterProfiles = settings.voicemeeterProfiles;
+        settings = updatedSettings;
         saveSettingstoFile(settings, PROGRAM_SETTINGS_FILEPATH);
         timerGUI->setInterval(settings.msecUpdateIntervalTime);
         if(settings.commandExe != ""){
@@ -929,6 +1158,7 @@ void MainWindow::editProgramSetting()
             timerReapplyConfig->start(settings.reapplyConfigInterval * 1000);
         }
         
+        configureVoicemeeter();
         updateStyle();
     }
     delete (settingsW);

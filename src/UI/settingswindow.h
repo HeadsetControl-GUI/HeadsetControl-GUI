@@ -5,6 +5,11 @@
 
 #include <QDialog>
 
+class QCheckBox;
+class QComboBox;
+class QSpinBox;
+class QTableWidget;
+
 namespace Ui {
 class settingswindow;
 }
@@ -32,6 +37,8 @@ private:
     void removeStyle();
     void setCommandExe();
     void clearCommandExe();
+
+
 };
 
 #endif // SETTINGSWINDOW_H

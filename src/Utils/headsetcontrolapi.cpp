@@ -373,8 +373,9 @@ void HeadsetControlAPI::setBluetoothCallVolume(
 }
 
 void HeadsetControlAPI::updateChatMix(){
-    if(selectedDevice->capabilities.contains(Capability::CHATMIX_STATUS)){
-        selectedDevice->chatmix = -1;
+    if (selectedDevice == nullptr
+        || !selectedDevice->capabilities.contains(Capability::CHATMIX_STATUS)) {
+        if (selectedDevice != nullptr) selectedDevice->chatmix = -1;
         return;
     }
     QStringList args = QStringList() << "--device" << selectedVendorId+":"+selectedProductId << "--chatmix" << "--output" << "STANDARD";
