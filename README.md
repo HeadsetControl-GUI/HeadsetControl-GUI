@@ -72,8 +72,8 @@ All issues regarding the functionality of HeadsetControl (like [compatiblity wit
 
 ## Voicemeeter ChatMix (Windows)
 
-This fork can map a headset ChatMix wheel directly to Voicemeeter strip gains without an external Python process.
-Open **Settings > Voicemeeter ChatMix**, enable the integration, and configure one or more profiles. Each row maps a Voicemeeter strip to gain values at the left edge (ChatMix 0), center (64), and right edge (128). Values between those points are linearly interpolated.
+This fork can map a headset ChatMix wheel directly to Voicemeeter strip gains.
+Open **Voicemeeter** on the tab selection, enable the integration, and configure one or more profiles. Each row maps a Voicemeeter strip to gain values at the left edge (ChatMix 0), center (64), and right edge (128). Values between those points are linearly interpolated.
 
 The default **Game / Chat** profile matches a conventional two-channel mixer:
 
@@ -81,3 +81,5 @@ The default **Game / Chat** profile matches a conventional two-channel mixer:
 - Strip 7 (Chat): `-60 dB` left, `0 dB` center, `0 dB` right.
 
 Voicemeeter must be running. The application dynamically loads `VoicemeeterRemote64.dll` from the normal Voicemeeter installation folders or from beside the application executable. The integration is disabled by default.
+
+Currently only tested with Voicemeeter Potato.
