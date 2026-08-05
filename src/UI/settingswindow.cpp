@@ -6,6 +6,17 @@
 
 #include <QFileDialog>
 #include <QStyleHints>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QVBoxLayout>
 
 SettingsWindow::SettingsWindow(const Settings &programSettings, QWidget *parent)
     : QDialog(parent)
@@ -78,6 +89,15 @@ Settings SettingsWindow::getSettings()
     settings.commandArgs = ui->commandargumentsValue->text();
     settings.msecCommandIntervalTime = ui->commandintervaltimeDoubleSpinBox->value() * 1000;
     settings.updateChannel = ui->updateChannelComboBox->currentText();
+    settings.lastSelectedVendorID = tempSettings.lastSelectedVendorID;
+    settings.lastSelectedProductID = tempSettings.lastSelectedProductID;
+
+    settings.voicemeeterEnabled = tempSettings.voicemeeterEnabled;
+    settings.voicemeeterInvert = tempSettings.voicemeeterInvert;
+    settings.voicemeeterUpdateIntervalMs = tempSettings.voicemeeterUpdateIntervalMs;
+    settings.voicemeeterDeadband = tempSettings.voicemeeterDeadband;
+    settings.voicemeeterActiveProfile = tempSettings.voicemeeterActiveProfile;
+    settings.voicemeeterProfiles = tempSettings.voicemeeterProfiles;
 
     settings.reapplyAtInterval = tempSettings.reapplyAtInterval;
     settings.reapplyConfigInterval = tempSettings.reapplyConfigInterval;
@@ -158,6 +178,7 @@ void SettingsWindow::setCommandExe(){
 void SettingsWindow::clearCommandExe(){
     ui->commandexeLabel->setText("");
 }
+
 
 SettingsWindow::~SettingsWindow()
 {

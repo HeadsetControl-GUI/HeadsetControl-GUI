@@ -4,6 +4,7 @@
 #include "device.h"
 #include "headsetcontrolapi.h"
 #include "settings.h"
+#include "voicemeetercontroller.h"
 
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -14,6 +15,12 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QVersionNumber>
+
+class QCheckBox;
+class QComboBox;
+class QSpinBox;
+class QTableWidget;
+class QLabel;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -48,10 +55,32 @@ private:
     QTimer *timerGUI;
     QTimer *timerCommand;
     QTimer *timerReapplyConfig;
+    QTimer *timerVoicemeeter;
 
     void sendCommand();
+    void updateVoicemeeterChatMix();
+    void configureVoicemeeter();
+    void setupVoicemeeterTab();
+    void loadVoicemeeterProfile(int index);
+    void saveCurrentVoicemeeterProfile();
+    void addVoicemeeterProfile();
+    void removeVoicemeeterProfile();
+    void addVoicemeeterMapping();
+    void removeVoicemeeterMapping();
+    void saveVoicemeeterSettings();
+    void updateVoicemeeterStatus(const QString &text);
 
     Settings settings;
+    VoicemeeterController voicemeeterController;
+    QString lastVoicemeeterError;
+    QCheckBox *voicemeeterEnabledCheckBox = nullptr;
+    QCheckBox *voicemeeterInvertCheckBox = nullptr;
+    QSpinBox *voicemeeterIntervalSpinBox = nullptr;
+    QSpinBox *voicemeeterDeadbandSpinBox = nullptr;
+    QComboBox *voicemeeterProfileComboBox = nullptr;
+    QTableWidget *voicemeeterMappingTable = nullptr;
+    QLabel *voicemeeterStatusLabel = nullptr;
+    int loadedVoicemeeterProfile = -1;
 
     int n_connected = 0, n_saved = 0;
     bool needsHeadsetControlUpdate = false;

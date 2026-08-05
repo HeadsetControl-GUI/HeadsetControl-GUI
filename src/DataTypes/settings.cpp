@@ -5,7 +5,14 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-Settings::Settings() {}
+Settings::Settings()
+{
+    VoicemeeterProfile profile;
+    profile.name = "Game / Chat";
+    profile.mappings.append({true, 5, 0.0, 0.0, -60.0});
+    profile.mappings.append({true, 7, -60.0, 0.0, 0.0});
+    voicemeeterProfiles.append(profile);
+}
 
 Settings loadSettingsFromFile(const QString &filePath)
 {
@@ -80,6 +87,33 @@ Settings loadSettingsFromFile(const QString &filePath)
                 s.reapplyCapabilities.append(arr[i].toString());
             }
         }
+        if (json.contains("voicemeeterEnabled")) s.voicemeeterEnabled = json["voicemeeterEnabled"].toBool();
+        if (json.contains("voicemeeterInvert")) s.voicemeeterInvert = json["voicemeeterInvert"].toBool();
+        if (json.contains("voicemeeterUpdateIntervalMs")) s.voicemeeterUpdateIntervalMs = qBound(20, json["voicemeeterUpdateIntervalMs"].toInt(), 1000);
+        if (json.contains("voicemeeterDeadband")) s.voicemeeterDeadband = qBound(0, json["voicemeeterDeadband"].toInt(), 16);
+        if (json.contains("voicemeeterActiveProfile")) s.voicemeeterActiveProfile = json["voicemeeterActiveProfile"].toString();
+        if (json.contains("voicemeeterProfiles")) {
+            QList<VoicemeeterProfile> profiles;
+            const QJsonArray profileArray = json["voicemeeterProfiles"].toArray();
+            for (const QJsonValue &profileValue : profileArray) {
+                const QJsonObject profileObject = profileValue.toObject();
+                VoicemeeterProfile profile;
+                profile.name = profileObject["name"].toString();
+                const QJsonArray mappings = profileObject["mappings"].toArray();
+                for (const QJsonValue &mappingValue : mappings) {
+                    const QJsonObject mappingObject = mappingValue.toObject();
+                    VoicemeeterStripMapping mapping;
+                    mapping.enabled = mappingObject.value("enabled").toBool(true);
+                    mapping.strip = mappingObject.value("strip").toInt();
+                    mapping.leftGainDb = mappingObject.value("leftGainDb").toDouble();
+                    mapping.centerGainDb = mappingObject.value("centerGainDb").toDouble();
+                    mapping.rightGainDb = mappingObject.value("rightGainDb").toDouble();
+                    profile.mappings.append(mapping);
+                }
+                if (!profile.name.isEmpty()) profiles.append(profile);
+            }
+            if (!profiles.isEmpty()) s.voicemeeterProfiles = profiles;
+        }
         qDebug() << "Settings Loaded:\t" << json;
         qDebug();
     }
@@ -113,6 +147,29 @@ void saveSettingstoFile(const Settings &settings, const QString &filePath)
         arr.append(cap);
     }
     json["reapplyCapabilities"] = arr;
+    json["voicemeeterEnabled"] = settings.voicemeeterEnabled;
+    json["voicemeeterInvert"] = settings.voicemeeterInvert;
+    json["voicemeeterUpdateIntervalMs"] = settings.voicemeeterUpdateIntervalMs;
+    json["voicemeeterDeadband"] = settings.voicemeeterDeadband;
+    json["voicemeeterActiveProfile"] = settings.voicemeeterActiveProfile;
+    QJsonArray profileArray;
+    for (const VoicemeeterProfile &profile : settings.voicemeeterProfiles) {
+        QJsonObject profileObject;
+        profileObject["name"] = profile.name;
+        QJsonArray mappingArray;
+        for (const VoicemeeterStripMapping &mapping : profile.mappings) {
+            QJsonObject mappingObject;
+            mappingObject["enabled"] = mapping.enabled;
+            mappingObject["strip"] = mapping.strip;
+            mappingObject["leftGainDb"] = mapping.leftGainDb;
+            mappingObject["centerGainDb"] = mapping.centerGainDb;
+            mappingObject["rightGainDb"] = mapping.rightGainDb;
+            mappingArray.append(mappingObject);
+        }
+        profileObject["mappings"] = mappingArray;
+        profileArray.append(profileObject);
+    }
+    json["voicemeeterProfiles"] = profileArray;
 
     QJsonDocument doc(json);
     QFile file(filePath);
