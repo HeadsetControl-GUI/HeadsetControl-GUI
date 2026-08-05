@@ -6,6 +6,22 @@
 #include <QDir>
 #include <QStandardPaths>
 #include <QString>
+#include <QList>
+
+struct VoicemeeterStripMapping
+{
+    bool enabled = true;
+    int strip = 0;
+    double leftGainDb = 0.0;
+    double centerGainDb = 0.0;
+    double rightGainDb = 0.0;
+};
+
+struct VoicemeeterProfile
+{
+    QString name;
+    QList<VoicemeeterStripMapping> mappings;
+};
 
 #ifdef QT_DEBUG
 const QString PROGRAM_CONFIG_PATH = "./DEBUG-Config";
@@ -47,6 +63,13 @@ public:
     int reapplyConfigInterval = 10;
     bool applyOnConnect = false;
     QStringList reapplyCapabilities;
+
+    bool voicemeeterEnabled = false;
+    bool voicemeeterInvert = false;
+    int voicemeeterUpdateIntervalMs = 50;
+    int voicemeeterDeadband = 0;
+    QString voicemeeterActiveProfile = "Game / Chat";
+    QList<VoicemeeterProfile> voicemeeterProfiles;
 };
 
 Settings loadSettingsFromFile(const QString &filePath);
