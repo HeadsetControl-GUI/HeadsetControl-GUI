@@ -338,13 +338,8 @@ jobs:
   winget-release:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && inputs.version != 'continuous' && !inputs.prerelease }}
     needs: [create-release]
-    runs-on: ubuntu-latest
-    steps:
-    - name: Submit package to Windows Package Manager Community Repository
-      uses: vedantmgoyal9/winget-releaser@v2
-      with:
-        identifier: "LeoKlaus.HeadsetControl-GUI"
-        release-tag: ${{ inputs.version }}
-        installers-regex: "HeadsetControl-GUI_windows_x64\\.zip$"
-        token: ${{ secrets.WINGET_DEPLOY_TOKEN }}
-        fork-user: "HeadsetControl-GUI"
+    uses: ./.github/workflows/publish-winget.yml
+    with:
+      version: ${{ inputs.version }}
+    secrets:
+      WINGET_DEPLOY_TOKEN: ${{ secrets.WINGET_DEPLOY_TOKEN }}
