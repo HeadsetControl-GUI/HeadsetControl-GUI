@@ -4,8 +4,6 @@
   "runtime-version": "6.11",
   "sdk": "org.kde.Sdk",
   "command": "HeadsetControl-GUI",
-  "rename-desktop-file": "HeadsetControl-GUI.desktop",
-  "rename-icon": "HeadsetControl-GUI",
   "finish-args": [
     "--share=ipc",
     "--share=network",
@@ -70,8 +68,8 @@
         "qmake HeadsetControl-GUI.pro CONFIG+=release GUI_VERSION_VALUE=\"$GUI_VERSION\"",
         "make -j\"$FLATPAK_BUILDER_N_JOBS\"",
         "install -Dm755 HeadsetControl-GUI /app/bin/HeadsetControl-GUI",
-        "install -Dm644 data/linux/applications/HeadsetControl-GUI.desktop /app/share/applications/HeadsetControl-GUI.desktop",
-        "install -Dm644 data/linux/icons/hicolor/256x256/apps/HeadsetControl-GUI.png /app/share/icons/hicolor/256x256/apps/HeadsetControl-GUI.png",
+        "install -Dm644 data/linux/applications/HeadsetControl-GUI.desktop /app/share/applications/org.headsetcontrol.HeadsetControl-GUI.desktop",
+        "install -Dm644 data/linux/icons/hicolor/256x256/apps/org.headsetcontrol.HeadsetControl-GUI.png /app/share/icons/hicolor/256x256/apps/org.headsetcontrol.HeadsetControl-GUI.png",
         "install -Dm644 data/linux/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml /app/share/metainfo/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml",
         "install -Dm644 LICENSE /app/share/licenses/headsetcontrol-gui/LICENSE"
       ],

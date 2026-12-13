@@ -2,6 +2,6 @@
 Name=HeadsetControl-GUI
 Comment=Manage settings on supported USB headsets
 Exec=HeadsetControl-GUI
-Icon=HeadsetControl-GUI
+Icon=org.headsetcontrol.HeadsetControl-GUI
 Type=Application
 Categories=Settings;HardwareSettings;

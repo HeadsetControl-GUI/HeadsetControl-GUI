@@ -29,8 +29,8 @@ HeadsetControl.
 install -Dm755 HeadsetControl-GUI %{buildroot}%{_bindir}/HeadsetControl-GUI
 install -Dm644 data/linux/applications/HeadsetControl-GUI.desktop \
     %{buildroot}%{_datadir}/applications/org.headsetcontrol.HeadsetControl-GUI.desktop
-install -Dm644 data/linux/icons/hicolor/256x256/apps/HeadsetControl-GUI.png \
-    %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/HeadsetControl-GUI.png
+install -Dm644 data/linux/icons/hicolor/256x256/apps/org.headsetcontrol.HeadsetControl-GUI.png \
+    %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/org.headsetcontrol.HeadsetControl-GUI.png
 install -Dm644 data/linux/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml \
     %{buildroot}%{_metainfodir}/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml
 
@@ -42,5 +42,5 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.headsetcontrol.He
 %doc README.md
 %{_bindir}/HeadsetControl-GUI
 %{_datadir}/applications/org.headsetcontrol.HeadsetControl-GUI.desktop
-%{_datadir}/icons/hicolor/256x256/apps/HeadsetControl-GUI.png
+%{_datadir}/icons/hicolor/256x256/apps/org.headsetcontrol.HeadsetControl-GUI.png
 %{_metainfodir}/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml

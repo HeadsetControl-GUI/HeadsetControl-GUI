@@ -22,11 +22,12 @@ export LDAI_OUTPUT=HeadsetControl-GUI_linux_x86_64.AppImage
 export LDAI_VERSION="$GUI_VERSION"
 
 install -Dm644 "$root/LICENSE" AppDir/usr/share/licenses/headsetcontrol-gui/LICENSE
-./linuxdeploy-x86_64.AppImage \
+# The bundled strip tool cannot handle every ELF section in Ubuntu 24.04 libraries.
+NO_STRIP=true ./linuxdeploy-x86_64.AppImage \
     --appdir AppDir \
     --executable "$root/build/HeadsetControl-GUI" \
     --desktop-file "$desktop" \
-    --icon-file "$root/data/linux/icons/hicolor/256x256/apps/HeadsetControl-GUI.png" \
+    --icon-file "$root/data/linux/icons/hicolor/256x256/apps/org.headsetcontrol.HeadsetControl-GUI.png" \
     --plugin qt --output appimage
 ./"$LDAI_OUTPUT" --appimage-extract usr/bin/HeadsetControl-GUI
 test -x squashfs-root/usr/bin/HeadsetControl-GUI
