@@ -1020,12 +1020,12 @@ bool MainWindow::updateHeadsetControl(QString channel, bool showDownloadNotice)
     QString dirPath = QCoreApplication::applicationDirPath();
 
     if (showDownloadNotice) {
-        QMessageBox::information(this, "Updating", "Downloading and unpacking HeadsetControl " + channel + ". GUI might freeze.", QMessageBox::Ok);
+        QMessageBox::information(this, "Updating", "Updating HeadsetControl " + channel + ". GUI might freeze.", QMessageBox::Ok);
     }
 
     QString errorMessage;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool downloaded = downloadAndExtractHeadsetControl(channel, dirPath, &errorMessage);
+    const bool downloaded = installHeadsetControl(channel, dirPath, &errorMessage);
     QApplication::restoreOverrideCursor();
     if (downloaded) {
         timerGUI->stop();

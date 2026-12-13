@@ -11,6 +11,8 @@
 #include <QStandardPaths>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSysInfo>
+#include <QTemporaryDir>
 #include <QVersionNumber>
 
 static QJsonObject getGitHubRelease(const QString &owner, const QString &repo, const QString &release)
@@ -201,8 +203,15 @@ bool setOSRunOnStartup(bool enable)
 #endif
 }
 
-bool downloadAndExtractHeadsetControl(const QString &channel, const QString &destDir,
-                                      QString *errorMessage)
+#ifdef Q_OS_LINUX
+QString managedHeadsetControlPath()
+{
+    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    return appData.isEmpty() ? QString() : QDir(appData).filePath("bin/headsetcontrol.AppImage");
+}
+#endif
+
+bool installHeadsetControl(const QString &channel, const QString &destDir, QString *errorMessage)
 {
     if (errorMessage) {
         errorMessage->clear();
@@ -215,15 +224,30 @@ bool downloadAndExtractHeadsetControl(const QString &channel, const QString &des
         return false;
     };
 
-    QString url;
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+    const QString releasePath = channel == "continuous" ? "download/continuous" : "latest/download";
 #ifdef Q_OS_WIN
-    if (channel == "continuous") {
-        url = "https://github.com/Sapd/HeadsetControl/releases/download/continuous/headsetcontrol-windows-x86_64.exe";
-    } else {
-        url = "https://github.com/Sapd/HeadsetControl/releases/latest/download/headsetcontrol-windows-x86_64.exe";
+    const QString assetName = "headsetcontrol-windows-x86_64.exe";
+    const QString filePath = QDir(destDir).filePath("headsetcontrol.exe");
+#else
+    Q_UNUSED(destDir);
+    if (QSysInfo::currentCpuArchitecture() != "x86_64") {
+        return fail("The Linux HeadsetControl download is available for x86-64 only.");
     }
 
-    const QString filePath = QDir(destDir).filePath("headsetcontrol.exe");
+    const QString assetName = "headsetcontrol-x86_64.AppImage";
+    const QString filePath = managedHeadsetControlPath();
+    if (filePath.isEmpty()) {
+        return fail("Could not locate a writable directory for HeadsetControl.");
+    }
+    const QString installDir = QFileInfo(filePath).absolutePath();
+    if (!QDir().mkpath(installDir)) {
+        return fail(QString("Cannot create the HeadsetControl directory: %1").arg(installDir));
+    }
+#endif
+    const QString url = QString("https://github.com/Sapd/HeadsetControl/releases/%1/%2")
+                            .arg(releasePath, assetName);
+
     // Keep an existing installation intact if downloading or saving fails.
     QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -249,6 +273,47 @@ bool downloadAndExtractHeadsetControl(const QString &channel, const QString &des
     if (data.isEmpty()) {
         return fail(QString("The download was empty.\nURL: %1").arg(url));
     }
+#ifdef Q_OS_LINUX
+    if (!data.startsWith("\177ELF") || data.mid(8, 3) != "AI\002") {
+        return fail(QString("The download is not a Linux AppImage.\nURL: %1").arg(url));
+    }
+
+    const auto executablePermissions = QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                       | QFileDevice::ExeOwner;
+    QTemporaryDir stage(QDir(installDir).filePath(".headsetcontrol-XXXXXX"));
+    if (!stage.isValid()) {
+        return fail(QString("Cannot create a temporary HeadsetControl directory: %1")
+                        .arg(stage.errorString()));
+    }
+
+    QFile candidate(stage.filePath("headsetcontrol.AppImage"));
+    if (!candidate.open(QIODevice::WriteOnly) || candidate.write(data) != data.size() || !candidate.flush()
+        || !candidate.setPermissions(executablePermissions)) {
+        return fail(QString("Cannot prepare the downloaded HeadsetControl: %1")
+                        .arg(candidate.errorString()));
+    }
+    // Linux cannot execute a file while it is open for writing.
+    candidate.close();
+
+    QProcess probe;
+    probe.start(candidate.fileName(), {"--appimage-extract-and-run", "--version"});
+    if (!probe.waitForFinished(15000)) {
+        return fail(QString("Could not start the downloaded HeadsetControl: %1")
+                        .arg(probe.errorString()));
+    }
+    const QString reportedVersion = QString::fromUtf8(probe.readAllStandardOutput()).trimmed();
+    if (probe.exitStatus() != QProcess::NormalExit || probe.exitCode() != 0
+        || !reportedVersion.startsWith("HeadsetControl ")) {
+        const QString details = QString::fromUtf8(probe.readAllStandardError()).trimmed();
+        return fail(QString("The downloaded HeadsetControl did not run correctly (exit code %1).\n%2")
+                        .arg(probe.exitCode())
+                        .arg(details.isEmpty() ? reportedVersion : details));
+    }
+    if (!file.setPermissions(executablePermissions)) {
+        return fail(QString("Cannot make %1 executable: %2").arg(filePath, file.errorString()));
+    }
+#endif
+
     if (file.write(data) != data.size() || !file.commit()) {
         return fail(QString("Cannot save %1: %2").arg(filePath, file.errorString()));
     }
@@ -279,19 +344,6 @@ bool downloadAndExtractHeadsetControl(const QString &channel, const QString &des
     process.setProgram(brewPath);
     process.setArguments(args);
     process.start();
-#else
-    if (channel == "continuous") {
-        url = "https://github.com/Sapd/HeadsetControl/releases/download/continuous/headsetcontrol-linux-x86_64.zip";
-    } else {
-        url = "https://github.com/Sapd/HeadsetControl/releases/latest/download/headsetcontrol-linux-x86_64.zip";
-    }
-    
-    QString command = QString("bash -c \"wget -q -O '%2/hc.zip' '%1' && unzip -o '%2/hc.zip' -d '%2' && rm '%2/hc.zip'\"").arg(url, destDir);
-    
-    QProcess process;
-    process.startCommand(command);
-#endif
-#ifndef Q_OS_WIN
     if (!process.waitForFinished(-1)) {
         return fail(QString("Could not run the HeadsetControl updater: %1")
                         .arg(process.errorString()));
@@ -303,5 +355,9 @@ bool downloadAndExtractHeadsetControl(const QString &channel, const QString &des
                              QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed()));
     }
     return true;
+#else
+    Q_UNUSED(channel);
+    Q_UNUSED(destDir);
+    return fail("Automatic HeadsetControl downloads are unavailable on this platform.");
 #endif
 }

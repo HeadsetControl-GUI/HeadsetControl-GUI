@@ -1,4 +1,5 @@
 #include "headsetcontrolapi.h"
+#include "utils.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -40,7 +41,15 @@ bool HeadsetControlAPI::areApiAvailable()
 
 QString HeadsetControlAPI::findExecutable() const
 {
-    // The updater installs into the application directory.
+#ifdef Q_OS_LINUX
+    if (headsetcontrolFilePath == "headsetcontrol") {
+        const QString installed = QStandardPaths::findExecutable(managedHeadsetControlPath());
+        if (!installed.isEmpty()) {
+            return installed;
+        }
+    }
+#endif
+
     QString path = QStandardPaths::findExecutable(
         headsetcontrolFilePath, {QCoreApplication::applicationDirPath(), QDir::currentPath()});
     if (!path.isEmpty()) {
@@ -173,6 +182,12 @@ QString HeadsetControlAPI::sendCommand(const QStringList &args_list)
     args << "--output" << "JSON";
     //args << "--test-device"; //Uncomment this to enable test device
     args << args_list;
+
+#ifdef Q_OS_LINUX
+    if (executable == managedHeadsetControlPath()) {
+        args.prepend("--appimage-extract-and-run");
+    }
+#endif
 
     proc->setProgram(executable);
     proc->setArguments(args);

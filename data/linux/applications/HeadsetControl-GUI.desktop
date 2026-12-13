@@ -4,4 +4,4 @@ Comment=Manage settings on supported USB headsets
 Exec=HeadsetControl-GUI
 Icon=org.headsetcontrol.HeadsetControl-GUI
 Type=Application
-Categories=Settings;HardwareSettings;
+Categories=Application;Settings;HardwareSettings;
