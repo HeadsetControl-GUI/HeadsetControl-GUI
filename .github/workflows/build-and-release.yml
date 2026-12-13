@@ -218,7 +218,8 @@ jobs:
           source_name="headsetcontrol-gui-$RPM_VERSION"
           git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar.gz --prefix="$source_name/" \
             --output="$rpm_root/SOURCES/$source_name.tar.gz" HEAD
-          rpmbuild -bb data/linux/headsetcontrol-gui.spec \
+          source_epoch=$(git -c safe.directory="$GITHUB_WORKSPACE" show -s --format=%ct HEAD)
+          SOURCE_DATE_EPOCH="$source_epoch" rpmbuild -bb data/linux/headsetcontrol-gui.spec \
             --define "_topdir $rpm_root" \
             --define "package_version $RPM_VERSION" \
             --define "gui_version $GUI_VERSION"

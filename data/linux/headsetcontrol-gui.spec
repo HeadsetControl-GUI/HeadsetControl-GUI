@@ -22,7 +22,12 @@ HeadsetControl.
 %autosetup
 
 %build
-%{_qt6_qmake} HeadsetControl-GUI.pro CONFIG+=release GUI_VERSION_VALUE="%{gui_version}"
+%set_build_flags
+%{_qt6_qmake} HeadsetControl-GUI.pro CONFIG+=release CONFIG+=nostrip \
+    "QMAKE_CFLAGS_RELEASE=$CFLAGS" \
+    "QMAKE_CXXFLAGS_RELEASE=$CXXFLAGS" \
+    "QMAKE_LFLAGS_RELEASE=$LDFLAGS" \
+    "GUI_VERSION_VALUE=%{gui_version}"
 %make_build
 
 %install
