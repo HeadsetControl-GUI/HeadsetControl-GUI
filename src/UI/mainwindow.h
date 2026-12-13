@@ -56,6 +56,9 @@ private:
     int n_connected = 0, n_saved = 0;
     bool needsHeadsetControlUpdate = false;
     bool needsGuiUpdate = false;
+    QString headsetControlUpdateChannel;
+    void checkForUpdatesForChannel(const QString &channel);
+    void refreshUpdateBanner(bool headsetControlAvailable);
 
     HeadsetControlAPI API;
     Device *selectedDevice = nullptr;
@@ -121,7 +124,7 @@ private slots:
     // Tool Bar Events
     void selectDevice();
     void editProgramSetting();
-    void updateHeadsetControl(QString channel);
+    bool updateHeadsetControl(QString channel, bool showDownloadNotice = true);
     void checkForUpdates();
     void showAbout();
     void showCredits();

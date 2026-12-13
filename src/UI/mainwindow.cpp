@@ -149,7 +149,7 @@ void MainWindow::bindEvents()
         loadDevice();
     });
     connect(ui->headsetControlUpdatePushButton, &QPushButton::clicked, this, [=]() {
-        updateHeadsetControl(settings.updateChannel);
+        updateHeadsetControl(headsetControlUpdateChannel);
     });
     connect(ui->headsetControlGuiUpdatePushButton, &QPushButton::clicked, this, [=]() {
         QDesktopServices::openUrl(
@@ -324,8 +324,8 @@ void MainWindow::showEvent(QShowEvent *event)
     QMainWindow::showEvent(event);
     rescaleAndMoveWindow();
     if (firstShow) {
-        checkForUpdates();
         firstShow = false;
+        checkForUpdates();
     }
 }
 
@@ -641,23 +641,26 @@ bool MainWindow::updateSelectedDevice()
 //Update GUI Section
 void MainWindow::updateGUI()
 {
-    if (!API.areApiAvailable()) {
+    const bool headsetControlAvailable = API.areApiAvailable();
+    if (!headsetControlAvailable) {
         resetGUI();
         ui->notSupportedFrame->setHidden(true);
-        ui->headsetControlUpdateFrame->setVisible(false);
-        ui->headsetControlUpdateRow->setVisible(false);
-        ui->headsetControlGuiUpdateRow->setVisible(false);
-        rescaleAndMoveWindow();
         selectedDevice = nullptr;
     } else {
         if (selectedDevice == nullptr || !updateSelectedDevice()) {
             loadDevice();
         }
-        ui->headsetControlUpdateFrame->setVisible(needsHeadsetControlUpdate || needsGuiUpdate);
-        ui->headsetControlUpdateRow->setVisible(needsHeadsetControlUpdate);
-        ui->headsetControlGuiUpdateRow->setVisible(needsGuiUpdate);
-        rescaleAndMoveWindow();
     }
+    refreshUpdateBanner(headsetControlAvailable);
+}
+
+void MainWindow::refreshUpdateBanner(bool headsetControlAvailable)
+{
+    const bool showHeadsetControlUpdate = headsetControlAvailable && needsHeadsetControlUpdate;
+    ui->headsetControlUpdateRow->setVisible(showHeadsetControlUpdate);
+    ui->headsetControlGuiUpdateRow->setVisible(needsGuiUpdate);
+    ui->headsetControlUpdateFrame->setVisible(showHeadsetControlUpdate || needsGuiUpdate);
+    rescaleAndMoveWindow();
 }
 
 // Info Section Events
@@ -913,9 +916,15 @@ void MainWindow::selectDevice()
 
 void MainWindow::editProgramSetting()
 {
+    QString installedChannel;
     SettingsWindow *settingsW = new SettingsWindow(settings, this);
-    connect(settingsW, &SettingsWindow::requestUpdate, this, &MainWindow::updateHeadsetControl);
+    connect(settingsW, &SettingsWindow::requestUpdate, this, [this, &installedChannel](const QString &channel) {
+        if (updateHeadsetControl(channel)) {
+            installedChannel = channel;
+        }
+    });
     if (settingsW->exec() == QDialog::Accepted) {
+        const QString previousChannel = settings.updateChannel;
         settings = settingsW->getSettings();
         saveSettingstoFile(settings, PROGRAM_SETTINGS_FILEPATH);
         timerGUI->setInterval(settings.msecUpdateIntervalTime);
@@ -930,62 +939,65 @@ void MainWindow::editProgramSetting()
         }
         
         updateStyle();
+        if (settings.updateChannel != previousChannel && settings.updateChannel != installedChannel) {
+            if (!updateHeadsetControl(settings.updateChannel, false)) {
+                checkForUpdates();
+            }
+        }
     }
     delete (settingsW);
 }
 
 void MainWindow::checkForUpdates()
 {
-    if (!API.areApiAvailable()) {
-        needsHeadsetControlUpdate = false;
-        needsGuiUpdate = false;
-        return;
-    }
+    checkForUpdatesForChannel(settings.updateChannel);
+}
 
-    const QString &hcVersion = API.getVersion();
-    const QString &guiVersion = qApp->applicationVersion();
-    QString v1;
-    if (hcVersion.startsWith("continuous")) {
-        v1 = getContinuousGitHubReleaseVersion("Sapd", "HeadsetControl");
-    } else {
-        v1 = getLatestGitHubReleaseVersion("Sapd", "HeadsetControl");
+void MainWindow::checkForUpdatesForChannel(const QString &channel)
+{
+    API.refreshVersion();
+    const QString installedVersion = API.getVersion();
+    QString headsetControlRelease;
+    if (!installedVersion.isEmpty()) {
+        headsetControlRelease = channel == "continuous"
+            ? getContinuousGitHubReleaseVersion("Sapd", "HeadsetControl")
+            : getLatestGitHubReleaseVersion("Sapd", "HeadsetControl");
     }
-    QString v2 = getLatestGitHubReleaseVersion("HeadsetControl-GUI", "HeadsetControl-GUI");
+    const QString guiRelease = getLatestGitHubReleaseVersion("HeadsetControl-GUI", "HeadsetControl-GUI");
 
-    QString hcCleanVersion = hcVersion;
-    if (hcCleanVersion.endsWith("-modified")) {
-        hcCleanVersion.chop(9);
-    }
-
-    needsHeadsetControlUpdate = (!(v1 == "") && v1 != hcCleanVersion && hcCleanVersion != "continuous");
-    needsGuiUpdate = (!(v2 == "") && v2 != guiVersion);
-
-    if (needsHeadsetControlUpdate) {
-        ui->headsetControlUpdateLabel->setText(
-            tr("HeadsetControl update available: ") + v1);
-    }
-    if (needsGuiUpdate) {
-        ui->headsetControlGuiUpdateLabel->setText(
-            tr("HeadsetControl-GUI update available: ") + v2);
-    }
+    headsetControlUpdateChannel = channel;
+    needsHeadsetControlUpdate = isNewerReleaseVersion(installedVersion, headsetControlRelease);
+    needsGuiUpdate = isNewerReleaseVersion(qApp->applicationVersion(), guiRelease);
+    ui->headsetControlUpdateLabel->setText(needsHeadsetControlUpdate
+        ? tr("HeadsetControl update available: ") + headsetControlRelease : QString());
+    ui->headsetControlGuiUpdateLabel->setText(needsGuiUpdate
+        ? tr("HeadsetControl-GUI update available: ") + guiRelease : QString());
+    refreshUpdateBanner(!installedVersion.isEmpty());
 }
 
 void MainWindow::showAbout()
 {
-    DialogInfo *dialogWindow = new DialogInfo(this);
-    dialogWindow->setTitle(tr("About this program"));
-    QString text = tr("You can find HeadsetControl-GUI source code on "
-                      "<a href='https://github.com/LeoKlaus/HeadsetControl-GUI'>GitHub</a>.<br/>"
-                      "Made by:<br/>"
-                      " - <a href='https://github.com/LeoKlaus'>LeoKlaus</a><br/>"
-                      " - <a href='https://github.com/nicola02nb'>nicola02nb</a><br/>"
-                      "Version: ")
-                   + qApp->applicationVersion();
-    dialogWindow->setLabel(text);
+    API.refreshVersion();
+    const QString unavailable = tr("Unavailable");
+    const auto displayVersion = [&unavailable](const QString &version) {
+        return (version.isEmpty() ? unavailable : version).toHtmlEscaped();
+    };
 
-    dialogWindow->exec();
-
-    delete (dialogWindow);
+    DialogInfo dialogWindow(this);
+    dialogWindow.setTitle(tr("About this program"));
+    const QString credits = tr("You can find HeadsetControl-GUI source code on "
+                               "<a href='https://github.com/LeoKlaus/HeadsetControl-GUI'>GitHub</a>.<br/>"
+                               "Made by:<br/>"
+                               " - <a href='https://github.com/LeoKlaus'>LeoKlaus</a><br/>"
+                               " - <a href='https://github.com/nicola02nb'>nicola02nb</a>");
+    const QString versions = tr("HeadsetControl-GUI version: %1<br/>"
+                                "HeadsetControl version: %2<br/>"
+                                "HeadsetControl API version: %3")
+                                 .arg(displayVersion(qApp->applicationVersion()),
+                                      displayVersion(API.getVersion()),
+                                      displayVersion(API.getApiVersion()));
+    dialogWindow.setLabel(credits + "<br/><br/>" + versions);
+    dialogWindow.exec();
 }
 
 void MainWindow::showCredits()
@@ -1003,19 +1015,30 @@ void MainWindow::showCredits()
 }
 
 #include <QMessageBox>
-void MainWindow::updateHeadsetControl(QString channel)
+bool MainWindow::updateHeadsetControl(QString channel, bool showDownloadNotice)
 {
     QString dirPath = QCoreApplication::applicationDirPath();
-    
-    QMessageBox::information(this, "Updating", "Downloading and unpacking HeadsetControl " + channel + ". GUI might freeze.", QMessageBox::Ok);
-    
-    if (downloadAndExtractHeadsetControl(channel, dirPath)) {
-        QMessageBox::information(this, "Success", "HeadsetControl updated successfully!");
+
+    if (showDownloadNotice) {
+        QMessageBox::information(this, "Updating", "Downloading and unpacking HeadsetControl " + channel + ". GUI might freeze.", QMessageBox::Ok);
+    }
+
+    QString errorMessage;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool downloaded = downloadAndExtractHeadsetControl(channel, dirPath, &errorMessage);
+    QApplication::restoreOverrideCursor();
+    if (downloaded) {
         timerGUI->stop();
+        checkForUpdatesForChannel(channel);
         updateGUI();
         timerGUI->start();
-        checkForUpdates();
+        QMessageBox::information(this, "Success", "HeadsetControl updated successfully!");
     } else {
-        QMessageBox::warning(this, "Error", "Failed to update HeadsetControl.");
+        QMessageBox message(QMessageBox::Warning, tr("Error"),
+                            tr("Failed to update HeadsetControl."), QMessageBox::Ok, this);
+        message.setInformativeText(errorMessage);
+        message.setTextFormat(Qt::PlainText);
+        message.exec();
     }
+    return downloaded;
 }

@@ -25,6 +25,7 @@ public:
     ~HeadsetControlAPI();
 
     bool areApiAvailable();
+    void refreshVersion();
 
     QString getName();
     QString getVersion();
@@ -51,6 +52,7 @@ private:
     QString hidapi_version;
 
     QString sendCommand(const QStringList &args_list);
+    QString findExecutable() const;
     Action sendAction(const QStringList &args_list);
     QJsonObject parseOutput(const QString &output);
     Device *getDevice();

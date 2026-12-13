@@ -18,7 +18,7 @@ HeadsetControlAPI::HeadsetControlAPI(const QString& headsetcontrolDirectory)
         this->headsetcontrolFilePath = headsetcontrolDirectory;
     }
 
-    parseOutput(sendCommand(QStringList()));
+    refreshVersion();
     selectedVendorId="0";
     selectedProductId="0";
 }
@@ -33,20 +33,33 @@ Device* HeadsetControlAPI::getSelectedDevice()
     return selectedDevice;
 }
 
-bool HeadsetControlAPI::areApiAvailable(){
-    QString executableName = this->headsetcontrolFilePath;
-    
-    // Check current working directory
-    QFileInfo fileInfo(QDir::currentPath(), executableName);
-    if (fileInfo.exists()) return true;
+bool HeadsetControlAPI::areApiAvailable()
+{
+    return !findExecutable().isEmpty();
+}
 
-    // Check application directory
-    QFileInfo appDirInfo(QCoreApplication::applicationDirPath(), executableName);
-    if (appDirInfo.exists()) return true;
+QString HeadsetControlAPI::findExecutable() const
+{
+    // The updater installs into the application directory.
+    QString path = QStandardPaths::findExecutable(
+        headsetcontrolFilePath, {QCoreApplication::applicationDirPath(), QDir::currentPath()});
+    if (!path.isEmpty()) {
+        return path;
+    }
+    path = QStandardPaths::findExecutable(headsetcontrolFilePath);
+#ifdef Q_OS_MACOS
+    // On macOS, GUI apps often don't inherit the terminal's PATH.
+    if (path.isEmpty()) {
+        path = QStandardPaths::findExecutable(headsetcontrolFilePath,
+                                              {"/usr/local/bin", "/opt/homebrew/bin"});
+    }
+#endif
+    return path;
+}
 
-    // Check system PATH
-    QString path = QStandardPaths::findExecutable(executableName);
-    return !path.isEmpty();
+void HeadsetControlAPI::refreshVersion()
+{
+    parseOutput(sendCommand({}));
 }
 
 void HeadsetControlAPI::setSelectedDevice(const QString& vendorId, const QString& productId)
@@ -151,19 +164,23 @@ QList<Device *> HeadsetControlAPI::getConnectedDevices(const QString& vendorId, 
 // HC rleated functions
 QString HeadsetControlAPI::sendCommand(const QStringList &args_list)
 {
+    const QString executable = findExecutable();
+    if (executable.isEmpty()) {
+        return {};
+    }
     QProcess *proc = new QProcess();
     QStringList args = QStringList();
     args << "--output" << "JSON";
     //args << "--test-device"; //Uncomment this to enable test device
     args << args_list;
 
-    proc->setProgram(headsetcontrolFilePath);
+    proc->setProgram(executable);
     proc->setArguments(args);
 
     proc->start();
     proc->waitForFinished();
     QString output = proc->readAllStandardOutput();
-    qDebug() << "Command:\t" << headsetcontrolFilePath;
+    qDebug() << "Command:\t" << executable;
     qDebug() << "Args:\t" << args;
     qDebug() << "ExitStatus:\t" << proc->exitStatus();
     qDebug() << "Error:\t" << proc->error();

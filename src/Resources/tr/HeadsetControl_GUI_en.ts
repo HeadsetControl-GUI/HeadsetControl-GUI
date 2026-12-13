@@ -460,13 +460,23 @@ Battery: Error </source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../../UI/mainwindow.cpp" line="890"/>
+        <location filename="../../UI/mainwindow.cpp" line="980"/>
         <source>About this program</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../../UI/mainwindow.cpp" line="891"/>
-        <source>You can find HeadsetControl-GUI source code on &lt;a href=&apos;https://github.com/LeoKlaus/HeadsetControl-GUI&apos;&gt;GitHub&lt;/a&gt;.&lt;br/&gt;Made by:&lt;br/&gt; - &lt;a href=&apos;https://github.com/LeoKlaus&apos;&gt;LeoKlaus&lt;/a&gt;&lt;br/&gt; - &lt;a href=&apos;https://github.com/nicola02nb&apos;&gt;nicola02nb&lt;/a&gt;&lt;br/&gt;Version: </source>
+        <location filename="../../UI/mainwindow.cpp" line="981"/>
+        <source>You can find HeadsetControl-GUI source code on &lt;a href=&apos;https://github.com/LeoKlaus/HeadsetControl-GUI&apos;&gt;GitHub&lt;/a&gt;.&lt;br/&gt;Made by:&lt;br/&gt; - &lt;a href=&apos;https://github.com/LeoKlaus&apos;&gt;LeoKlaus&lt;/a&gt;&lt;br/&gt; - &lt;a href=&apos;https://github.com/nicola02nb&apos;&gt;nicola02nb&lt;/a&gt;</source>
+        <translation></translation>
+    </message>
+    <message>
+        <location filename="../../UI/mainwindow.cpp" line="986"/>
+        <source>HeadsetControl-GUI version: %1&lt;br/&gt;HeadsetControl version: %2&lt;br/&gt;HeadsetControl API version: %3</source>
+        <translation></translation>
+    </message>
+    <message>
+        <location filename="../../UI/mainwindow.cpp" line="974"/>
+        <source>Unavailable</source>
         <translation></translation>
     </message>
     <message>

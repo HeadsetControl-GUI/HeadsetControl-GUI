@@ -465,14 +465,24 @@ Battery: Error </source>
         <translation>Nuova versione</translation>
     </message>
     <message>
-        <location filename="../../UI/mainwindow.cpp" line="890"/>
+        <location filename="../../UI/mainwindow.cpp" line="980"/>
         <source>About this program</source>
         <translation></translation>
     </message>
     <message>
-        <location filename="../../UI/mainwindow.cpp" line="891"/>
-        <source>You can find HeadsetControl-GUI source code on &lt;a href=&apos;https://github.com/LeoKlaus/HeadsetControl-GUI&apos;&gt;GitHub&lt;/a&gt;.&lt;br/&gt;Made by:&lt;br/&gt; - &lt;a href=&apos;https://github.com/LeoKlaus&apos;&gt;LeoKlaus&lt;/a&gt;&lt;br/&gt; - &lt;a href=&apos;https://github.com/nicola02nb&apos;&gt;nicola02nb&lt;/a&gt;&lt;br/&gt;Version: </source>
-        <translation>Puoi trovare il codice sorgente di HeadsetControl-GUI su &lt;a href=&apos;https://github.com/LeoKlaus/HeadsetControl-GUI&apos;&gt;GitHub&lt;/a&gt;.&lt;br/&gt;Fatto da:&lt;br/&gt; - &lt;a href=&apos;https://github.com/LeoKlaus&apos;&gt;LeoKlaus&lt;/a&gt;&lt;br/&gt; - &lt;a href=&apos;https://github.com/nicola02nb&apos;&gt;nicola02nb&lt;/a&gt;&lt;br/&gt;Versione: </translation>
+        <location filename="../../UI/mainwindow.cpp" line="981"/>
+        <source>You can find HeadsetControl-GUI source code on &lt;a href=&apos;https://github.com/LeoKlaus/HeadsetControl-GUI&apos;&gt;GitHub&lt;/a&gt;.&lt;br/&gt;Made by:&lt;br/&gt; - &lt;a href=&apos;https://github.com/LeoKlaus&apos;&gt;LeoKlaus&lt;/a&gt;&lt;br/&gt; - &lt;a href=&apos;https://github.com/nicola02nb&apos;&gt;nicola02nb&lt;/a&gt;</source>
+        <translation>Puoi trovare il codice sorgente di HeadsetControl-GUI su &lt;a href=&apos;https://github.com/LeoKlaus/HeadsetControl-GUI&apos;&gt;GitHub&lt;/a&gt;.&lt;br/&gt;Fatto da:&lt;br/&gt; - &lt;a href=&apos;https://github.com/LeoKlaus&apos;&gt;LeoKlaus&lt;/a&gt;&lt;br/&gt; - &lt;a href=&apos;https://github.com/nicola02nb&apos;&gt;nicola02nb&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <location filename="../../UI/mainwindow.cpp" line="986"/>
+        <source>HeadsetControl-GUI version: %1&lt;br/&gt;HeadsetControl version: %2&lt;br/&gt;HeadsetControl API version: %3</source>
+        <translation>Versione di HeadsetControl-GUI: %1&lt;br/&gt;Versione di HeadsetControl: %2&lt;br/&gt;Versione dell&apos;API di HeadsetControl: %3</translation>
+    </message>
+    <message>
+        <location filename="../../UI/mainwindow.cpp" line="974"/>
+        <source>Unavailable</source>
+        <translation>Non disponibile</translation>
     </message>
     <message>
         <location filename="../../UI/mainwindow.cpp" line="909"/>

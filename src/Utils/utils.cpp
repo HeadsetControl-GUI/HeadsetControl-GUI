@@ -3,66 +3,82 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QVersionNumber>
 
-QString getLatestGitHubReleaseVersion(const QString &owner, const QString &repo)
+static QJsonObject getGitHubRelease(const QString &owner, const QString &repo, const QString &release)
 {
     QEventLoop loop;
     QNetworkAccessManager manager;
     QNetworkRequest request(
-        QUrl(QString("https://api.github.com/repos/%1/%2/releases/latest").arg(owner, repo)));
+        QUrl(QString("https://api.github.com/repos/%1/%2/releases/%3").arg(owner, repo, release)));
     request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0");
+    request.setTransferTimeout(15000);
 
     QNetworkReply *reply = manager.get(request);
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
 
-    if (reply->error() == QNetworkReply::NoError) {
-        QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        QJsonObject jsonObj = doc.object();
-        QString latestVersion = jsonObj.value("tag_name").toString();
-        reply->deleteLater();
-        return latestVersion;
-    } else {
-        qDebug() << "Error:" << reply->errorString();
-        reply->deleteLater();
-        return QString("0.0.0");
+    if (reply->error() != QNetworkReply::NoError) {
+        qWarning() << "Could not check GitHub release:" << reply->errorString();
+        return {};
     }
+    return QJsonDocument::fromJson(reply->readAll()).object();
+}
+
+QString getLatestGitHubReleaseVersion(const QString &owner, const QString &repo)
+{
+    return getGitHubRelease(owner, repo, "latest").value("tag_name").toString();
 }
 
 QString getContinuousGitHubReleaseVersion(const QString &owner, const QString &repo)
 {
-    QEventLoop loop;
-    QNetworkAccessManager manager;
-    QNetworkRequest request(
-        QUrl(QString("https://api.github.com/repos/%1/%2/releases/tags/continuous").arg(owner, repo)));
-    request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0");
-
-    QNetworkReply *reply = manager.get(request);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
-
-    if (reply->error() == QNetworkReply::NoError) {
-        QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        QJsonObject jsonObj = doc.object();
-        QString body = jsonObj.value("body").toString();
-        QRegularExpression rx("(continuous-\\d+-g[a-f0-9]+)");
-        QRegularExpressionMatch match = rx.match(body);
-        reply->deleteLater();
+    const QJsonObject release = getGitHubRelease(owner, repo, "tags/continuous");
+    // The continuous tag stays fixed. The Debian asset name contains the build version.
+    static const QRegularExpression packageVersion(
+        R"(^headsetcontrol_v?(\d+(?:\.\d+)+(?:-\d+-g[0-9a-f]+)?)_[\w-]+\.deb$)");
+    for (const auto &asset : release.value("assets").toArray()) {
+        const auto match = packageVersion.match(asset.toObject().value("name").toString());
         if (match.hasMatch()) {
             return match.captured(1);
         }
-        return jsonObj.value("tag_name").toString();
-    } else {
-        qDebug() << "Error:" << reply->errorString();
-        reply->deleteLater();
-        return QString("0.0.0");
     }
+
+    static const QRegularExpression legacyVersion(R"(\b(continuous-\d+-g[0-9a-f]+)\b)");
+    return legacyVersion.match(release.value("body").toString()).captured(1);
+}
+
+bool isNewerReleaseVersion(const QString &installedVersion, const QString &releaseVersion)
+{
+    static const QRegularExpression versionPattern(
+        R"(^v?(\d+(?:\.\d+)+|continuous)(?:-(\d+)-g[0-9a-f]+)?(?:-modified)?$)");
+    const auto installed = versionPattern.match(installedVersion.trimmed());
+    const auto release = versionPattern.match(releaseVersion.trimmed());
+    if (!installed.hasMatch() || !release.hasMatch()) {
+        return false;
+    }
+
+    const QString installedBase = installed.captured(1);
+    const QString releaseBase = release.captured(1);
+    const int installedCommits = installed.captured(2).toInt();
+    const int releaseCommits = release.captured(2).toInt();
+    if (releaseBase == "continuous") {
+        return installedBase == "continuous" && releaseCommits > installedCommits;
+    }
+    if (installedBase == "continuous") {
+        return releaseCommits > 0;
+    }
+
+    const int order = QVersionNumber::compare(QVersionNumber::fromString(releaseBase).normalized(),
+                                              QVersionNumber::fromString(installedBase).normalized());
+    return order > 0 || (order == 0 && releaseCommits > installedCommits);
 }
 
 bool fileExists(const QString &filePath)
@@ -151,28 +167,118 @@ bool setOSRunOnStartup(bool enable)
     }
 
     return false;
+
+#elif defined(Q_OS_MACOS)
+    QString bundleId = "org.headsetcontrol.HeadsetControl-GUI";
+    QString launchAgentPath = QDir::homePath() + "/Library/LaunchAgents/" + bundleId + ".plist";
+
+    if (!enable) {
+        return QFile::remove(launchAgentPath);
+    }
+
+    QFile plistFile(launchAgentPath);
+    if (plistFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QTextStream out(&plistFile);
+        out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+        out << "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n";
+        out << "<plist version=\"1.0\">\n";
+        out << "<dict>\n";
+        out << "    <key>Label</key>\n";
+        out << "    <string>" << bundleId << "</string>\n";
+        out << "    <key>ProgramArguments</key>\n";
+        out << "    <array>\n";
+        out << "        <string>" << appPath << "</string>\n";
+        out << "        <string>--tray</string>\n";
+        out << "    </array>\n";
+        out << "    <key>RunAtLoad</key>\n";
+        out << "    <true/>\n";
+        out << "</dict>\n";
+        out << "</plist>\n";
+        plistFile.close();
+        return true;
+    }
+    return false;
 #endif
 }
 
-bool downloadAndExtractHeadsetControl(const QString &channel, const QString &destDir)
+bool downloadAndExtractHeadsetControl(const QString &channel, const QString &destDir,
+                                      QString *errorMessage)
 {
+    if (errorMessage) {
+        errorMessage->clear();
+    }
+    const auto fail = [errorMessage](const QString &message) {
+        qWarning().noquote() << message;
+        if (errorMessage) {
+            *errorMessage = message;
+        }
+        return false;
+    };
+
     QString url;
 #ifdef Q_OS_WIN
     if (channel == "continuous") {
         url = "https://github.com/Sapd/HeadsetControl/releases/download/continuous/headsetcontrol-windows-x86_64.exe";
-        QString command = QString("powershell -Command \"Invoke-WebRequest -Uri '%1' -OutFile '%2\\headsetcontrol.exe'\"").arg(url, destDir);
-        QProcess process;
-        process.startCommand(command);
-        process.waitForFinished(-1);
-        return process.exitCode() == 0;
     } else {
-        url = "https://github.com/Sapd/HeadsetControl/releases/latest/download/headsetcontrol-windows-x86_64.zip";
-        QString command = QString("powershell -Command \"Invoke-WebRequest -Uri '%1' -OutFile '%2\\hc.zip'; if (Test-Path '%2\\hc.zip') { Expand-Archive -Path '%2\\hc.zip' -DestinationPath '%2' -Force; Remove-Item '%2\\hc.zip' } else { exit 1 }\"").arg(url, destDir);
-        QProcess process;
-        process.startCommand(command);
-        process.waitForFinished(-1);
-        return process.exitCode() == 0;
+        url = "https://github.com/Sapd/HeadsetControl/releases/latest/download/headsetcontrol-windows-x86_64.exe";
     }
+
+    const QString filePath = QDir(destDir).filePath("headsetcontrol.exe");
+    // Keep an existing installation intact if downloading or saving fails.
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return fail(QString("Cannot write to %1: %2").arg(filePath, file.errorString()));
+    }
+
+    QNetworkAccessManager manager;
+    QNetworkRequest request{QUrl(url)};
+    request.setHeader(QNetworkRequest::UserAgentHeader, "HeadsetControl-GUI");
+    request.setTransferTimeout(60000);
+    QEventLoop loop;
+    QNetworkReply *reply = manager.get(request);
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (reply->error() != QNetworkReply::NoError || status != 200) {
+        return fail(QString("Download failed: %1\nHTTP status: %2\nURL: %3")
+                        .arg(reply->errorString()).arg(status).arg(url));
+    }
+
+    const QByteArray data = reply->readAll();
+    if (data.isEmpty()) {
+        return fail(QString("The download was empty.\nURL: %1").arg(url));
+    }
+    if (file.write(data) != data.size() || !file.commit()) {
+        return fail(QString("Cannot save %1: %2").arg(filePath, file.errorString()));
+    }
+    return true;
+#elif defined(Q_OS_MACOS)
+    Q_UNUSED(channel);
+    Q_UNUSED(destDir);
+    // On macOS we use Homebrew as recommended by the user.
+    // We try to find brew in common locations since GUI apps might not have it in PATH.
+    QString brewPath = "/usr/local/bin/brew";
+    if (!QFile::exists(brewPath)) {
+        brewPath = "/opt/homebrew/bin/brew";
+    }
+
+    if (!QFile::exists(brewPath)) {
+        // Fallback to searching in PATH if not in standard locations
+        brewPath = QStandardPaths::findExecutable("brew");
+    }
+
+    if (brewPath.isEmpty()) {
+        return fail("Homebrew was not found. Install Homebrew to update HeadsetControl.");
+    }
+
+    QStringList args;
+    args << "install" << "sapd/headsetcontrol/headsetcontrol" << "--HEAD";
+
+    QProcess process;
+    process.setProgram(brewPath);
+    process.setArguments(args);
+    process.start();
 #else
     if (channel == "continuous") {
         url = "https://github.com/Sapd/HeadsetControl/releases/download/continuous/headsetcontrol-linux-x86_64.zip";
@@ -184,7 +290,18 @@ bool downloadAndExtractHeadsetControl(const QString &channel, const QString &des
     
     QProcess process;
     process.startCommand(command);
-    process.waitForFinished(-1);
-    return process.exitCode() == 0;
+#endif
+#ifndef Q_OS_WIN
+    if (!process.waitForFinished(-1)) {
+        return fail(QString("Could not run the HeadsetControl updater: %1")
+                        .arg(process.errorString()));
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        return fail(QString("HeadsetControl updater failed (exit code %1).\n%2\n%3")
+                        .arg(process.exitCode())
+                        .arg(QString::fromLocal8Bit(process.readAllStandardError()).trimmed(),
+                             QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed()));
+    }
+    return true;
 #endif
 }
