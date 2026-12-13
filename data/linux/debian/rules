@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+
+GUI_VERSION ?= dev
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=qmake6 --builddirectory=build-deb
+
+override_dh_auto_configure:
+	dh_auto_configure -- CONFIG+=release "GUI_VERSION_VALUE=$(GUI_VERSION)"
+
+override_dh_auto_test:
+	desktop-file-validate data/linux/applications/HeadsetControl-GUI.desktop
+
+override_dh_auto_install:
+	install -Dm755 build-deb/HeadsetControl-GUI debian/headsetcontrol-gui/usr/bin/HeadsetControl-GUI
+	install -Dm644 data/linux/applications/HeadsetControl-GUI.desktop \
+		debian/headsetcontrol-gui/usr/share/applications/org.headsetcontrol.HeadsetControl-GUI.desktop
+	install -Dm644 data/linux/icons/hicolor/256x256/apps/HeadsetControl-GUI.png \
+		debian/headsetcontrol-gui/usr/share/icons/hicolor/256x256/apps/HeadsetControl-GUI.png
+	install -Dm644 data/linux/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml \
+		debian/headsetcontrol-gui/usr/share/metainfo/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml
+
+override_dh_installdocs:
+	dh_installdocs README.md

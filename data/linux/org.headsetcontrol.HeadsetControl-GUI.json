@@ -1,0 +1,87 @@
+{
+  "app-id": "org.headsetcontrol.HeadsetControl-GUI",
+  "runtime": "org.kde.Platform",
+  "runtime-version": "6.11",
+  "sdk": "org.kde.Sdk",
+  "command": "HeadsetControl-GUI",
+  "rename-desktop-file": "HeadsetControl-GUI.desktop",
+  "rename-icon": "HeadsetControl-GUI",
+  "finish-args": [
+    "--share=ipc",
+    "--share=network",
+    "--socket=fallback-x11",
+    "--socket=wayland",
+    "--device=all",
+    "--filesystem=/run/udev:ro",
+    "--talk-name=org.kde.StatusNotifierWatcher"
+  ],
+  "modules": [
+    {
+      "name": "hidapi",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DBUILD_SHARED_LIBS=ON",
+        "-DHIDAPI_WITH_HIDRAW=ON",
+        "-DHIDAPI_WITH_LIBUSB=OFF"
+      ],
+      "cleanup": ["/include", "/lib/cmake", "/lib/pkgconfig"],
+      "license-files": ["LICENSE.txt", "LICENSE-bsd.txt", "LICENSE-gpl3.txt", "LICENSE-orig.txt"],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/libusb/hidapi/archive/hidapi-0.15.0.tar.gz",
+          "sha256": "5d84dec684c27b97b921d2f3b73218cb773cf4ea915caee317ac8fc73cef8136"
+        }
+      ]
+    },
+    {
+      "name": "headsetcontrol",
+      "buildsystem": "simple",
+      "build-commands": [
+        "install -Dm755 headsetcontrol /app/bin/headsetcontrol",
+        "install -Dm644 upstream-source/license /app/share/licenses/headsetcontrol/GPL-3.0",
+        "/app/bin/headsetcontrol --version"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://github.com/Sapd/HeadsetControl/releases/download/4.3.0/headsetcontrol-linux-x86_64.zip",
+          "sha256": "a2f8b8655fa9893b4fbbe0c9c5d10c22b85d2c16ab84352afec097adceabc2d9",
+          "strip-components": 0
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/Sapd/HeadsetControl/releases/download/4.3.0/headsetcontrol-4.3.0.tar.gz",
+          "sha256": "918dcacf8aef347744b36b2d259d76880fa64b3869f0f8ef26b6576b873d28a7",
+          "dest": "upstream-source"
+        }
+      ],
+      "only-arches": ["x86_64"]
+    },
+    {
+      "name": "headsetcontrol-gui",
+      "buildsystem": "simple",
+      "build-options": {
+        "env": {
+          "GUI_VERSION": "dev"
+        }
+      },
+      "build-commands": [
+        "qmake HeadsetControl-GUI.pro CONFIG+=release GUI_VERSION_VALUE=\"$GUI_VERSION\"",
+        "make -j\"$FLATPAK_BUILDER_N_JOBS\"",
+        "install -Dm755 HeadsetControl-GUI /app/bin/HeadsetControl-GUI",
+        "install -Dm644 data/linux/applications/HeadsetControl-GUI.desktop /app/share/applications/HeadsetControl-GUI.desktop",
+        "install -Dm644 data/linux/icons/hicolor/256x256/apps/HeadsetControl-GUI.png /app/share/icons/hicolor/256x256/apps/HeadsetControl-GUI.png",
+        "install -Dm644 data/linux/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml /app/share/metainfo/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml",
+        "install -Dm644 LICENSE /app/share/licenses/headsetcontrol-gui/LICENSE"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "../..",
+          "skip": [".git", ".github", ".flatpak-builder", "build"]
+        }
+      ]
+    }
+  ]
+}

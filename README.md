@@ -14,6 +14,14 @@ If you are on Linux or Mac and try to build the app and test it, I'd be happy to
 
 ## Installation (Windows)
 
+### Setup EXE
+
+Download and run `HeadsetControl-GUI_windows_x64_setup.exe` from [GitHub Releases](https://github.com/HeadsetControl-GUI/HeadsetControl-GUI/releases).
+It installs for the current user, adds a Start menu shortcut, and includes
+[HeadsetControl 4.3.0](https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0).
+When you rerun Setup to upgrade the GUI, it keeps the HeadsetControl executable
+already in the installation folder. Uninstall the GUI from Windows **Installed apps**.
+
 ### WinGet
 ```powershell
 winget install LeoKlaus.HeadsetControl-GUI
@@ -23,13 +31,38 @@ After that to you can reboot powershell an you can run the program with the comm
 HeadsetControl-GUI
 ```
 
-### Manual
+### Portable ZIP
 1. Download the [latest release](https://github.com/LeoKlaus/HeadsetControl-GUI/releases/latest/) of HeadsetControl-GUI from the [releases section](https://github.com/nicola02nb/HeadsetControl-GUI/releases) of this page.
 2. Extract HeadsetControl-GUI to any folder.
 
 The finished folder should look something like this:
 
 ![361239376-0145ca37-6e59-4170-ba26-804e8856dbc8](https://github.com/user-attachments/assets/36233a85-1500-4789-9368-1573ff8f4fed)
+
+## Installation (Linux)
+
+Download an x86-64 package from [GitHub Releases](https://github.com/HeadsetControl-GUI/HeadsetControl-GUI/releases).
+
+| Package | Install or run |
+| --- | --- |
+| AppImage | Run `chmod +x HeadsetControl-GUI_linux_x86_64.AppImage`, then run `./HeadsetControl-GUI_linux_x86_64.AppImage`. Qt is bundled. Install [HeadsetControl](https://github.com/Sapd/HeadsetControl#installation) separately so it is on your PATH. |
+| Flatpak | Add the [Flathub remote](https://flathub.org/setup) for the KDE runtime, then run `flatpak install --user ./HeadsetControl-GUI_linux_x86_64.flatpak`. |
+| RPM | On Fedora 44, run `sudo dnf install ./HeadsetControl-GUI_*.rpm`. DNF installs Qt and HeadsetControl from the configured repositories. |
+| DEB | On Debian 13, run `sudo apt install ./HeadsetControl-GUI_*_amd64.deb`. APT installs the Qt dependencies. If HeadsetControl is unavailable in your repositories, install the upstream [HeadsetControl DEB](https://github.com/Sapd/HeadsetControl/releases) as well. |
+| tar.gz | Run `tar -xzf HeadsetControl-GUI_linux_x86_64.tar.gz`, then run `./HeadsetControl-GUI/HeadsetControl-GUI`. Install compatible Qt 6 libraries and HeadsetControl on the host. |
+
+The AppImage and tar.gz are built on Ubuntu 24.04. Use Flatpak if your distribution
+has older system libraries.
+
+Flatpak includes [HeadsetControl 4.3.0](https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0).
+Launch it with `flatpak run org.headsetcontrol.HeadsetControl-GUI`. The bundle
+requests device access because HeadsetControl opens the headset through Linux
+HID. If the headset is not detected, install the upstream HeadsetControl udev
+rules on the host and reconnect it. Update the bundled CLI by installing a newer
+Flatpak bundle. For the other formats, update HeadsetControl through its host installation.
+
+Run `sha256sum --check HeadsetControl-GUI_SHA256SUMS.txt --ignore-missing` from
+the download directory to verify the packages you downloaded.
 
 ## Usage
 Start HeadsetControl-GUI by double-clicking "HeadsetControl-GUI.exe", and if your headset is supported and everything was set up correctly, you will be greeted by the following screen HeadsetControl-GUI has..

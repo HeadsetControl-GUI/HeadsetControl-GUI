@@ -1,0 +1,15 @@
+Source: headsetcontrol-gui
+Section: utils
+Priority: optional
+Maintainer: HeadsetControl-GUI contributors <HeadsetControl-GUI@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), desktop-file-utils, qmake6, qt6-base-dev (>= 6.7), qt6-l10n-tools
+Rules-Requires-Root: no
+Homepage: https://github.com/HeadsetControl-GUI/HeadsetControl-GUI
+
+Package: headsetcontrol-gui
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: headsetcontrol, qt6-wayland
+Description: graphical interface for HeadsetControl
+ Adjust settings such as sidetone and lighting, and monitor battery status
+ on supported USB headsets using the HeadsetControl command-line tool.

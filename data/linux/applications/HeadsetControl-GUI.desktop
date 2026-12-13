@@ -1,6 +1,7 @@
 [Desktop Entry]
 Name=HeadsetControl-GUI
+Comment=Manage settings on supported USB headsets
 Exec=HeadsetControl-GUI
 Icon=HeadsetControl-GUI
 Type=Application
-Categories=Application;System;Settings;XFCE;X-XFCE-SettingsDialog;X-XFCE-SystemSettings;
+Categories=Settings;HardwareSettings;

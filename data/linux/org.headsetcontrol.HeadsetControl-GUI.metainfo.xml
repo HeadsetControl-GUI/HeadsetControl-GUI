@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.headsetcontrol.HeadsetControl-GUI</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LGPL-2.1-only</project_license>
+  <name>HeadsetControl-GUI</name>
+  <summary>Manage settings on supported USB headsets</summary>
+  <description>
+    <p>Adjust headset settings such as sidetone and lighting, and monitor battery
+    status on compatible devices using HeadsetControl.</p>
+  </description>
+  <launchable type="desktop-id">org.headsetcontrol.HeadsetControl-GUI.desktop</launchable>
+  <url type="homepage">https://github.com/HeadsetControl-GUI/HeadsetControl-GUI</url>
+  <content_rating type="oars-1.1"/>
+</component>

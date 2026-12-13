@@ -1,0 +1,15 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: HeadsetControl-GUI
+Source: https://github.com/HeadsetControl-GUI/HeadsetControl-GUI
+
+Files: *
+Copyright: HeadsetControl-GUI contributors
+License: LGPL-2.1-only
+ On Debian systems, the full text of the GNU Lesser General Public License
+ version 2.1 is available in /usr/share/common-licenses/LGPL-2.1.
+
+Files: data/linux/org.headsetcontrol.HeadsetControl-GUI.metainfo.xml
+Copyright: HeadsetControl-GUI contributors
+License: CC0-1.0
+ The full text of CC0 1.0 Universal is available at
+ https://creativecommons.org/publicdomain/zero/1.0/legalcode.

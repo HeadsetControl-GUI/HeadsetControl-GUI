@@ -1,13 +1,16 @@
 name: Build and Release
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  GUI_VERSION: ${{ inputs.version || 'continuous' }}
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release tag(e.g., 1.2.3) without starting 'v'"
+        description: "Release tag (for example 1.2.3, 1.2.3-rc.1, or continuous)"
         required: true
         default: "continuous"
         type: string
@@ -21,51 +24,76 @@ on:
         required: true
         default: true
         type: boolean
-#  push:
-#    branches: [main]
-#    paths:
-#      - 'src/**'
-#      - 'HeadsetControl-GUI.pro'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-and-release.yml'
+      - 'data/linux/**'
+      - 'data/windows/**'
+      - 'HeadsetControl-GUI.pro'
 
 jobs:
+  release-version:
+    runs-on: ubuntu-latest
+    outputs:
+      package-version: ${{ steps.version.outputs.package-version }}
+    steps:
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          if [[ ! "$GUI_VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]] ||
+             ! git check-ref-format "refs/tags/$GUI_VERSION"; then
+            echo "::error::Use a tag such as 1.2.3, 1.2.3-rc.1, or continuous"
+            exit 1
+          fi
+          if [[ "$GUI_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?(\+[0-9A-Za-z.]+)?$ ]]; then
+            package_version="${GUI_VERSION#v}"
+            package_version="${package_version/-/\~}"
+          else
+            package_version="0~${GUI_VERSION//-/.}.$GITHUB_RUN_NUMBER"
+          fi
+          echo "package-version=$package_version" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: release-version
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: ${{ matrix.shell }}
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-24.04]
         include:
           - os: windows-latest
             os_name: windows
             architecture: x64
-            shell: pwsh
             dependencies: |
               choco install zip
               Import-Module "$env:ChocolateyInstall\helpers\chocolateyProfile.psm1"
             build: |
               mkdir build
               cd build
-              qmake ../HeadsetControl-GUI.pro CONFIG+=release GUI_VERSION_VALUE=${{ inputs.version }}
+              qmake ../HeadsetControl-GUI.pro CONFIG+=release "GUI_VERSION_VALUE=$env:GUI_VERSION"
               nmake
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             os_name: linux
             architecture: x64
-            shell: bash
             dependencies: |
               sudo apt-get update
-              sudo apt-get install -y zip
+              sudo apt-get install -y build-essential desktop-file-utils libgl1-mesa-dev \
+                libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+                libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
             build: |
               mkdir build
               cd build
-              qmake ../HeadsetControl-GUI.pro CONFIG+=release GUI_VERSION_VALUE=${{ inputs.version }}
+              qmake ../HeadsetControl-GUI.pro CONFIG+=release "GUI_VERSION_VALUE=$GUI_VERSION"
               make -j$(nproc)
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
+          version: '6.8.3'
           add-tools-to-path: true
           cache: true
           host: ${{ matrix.os_name }}
@@ -84,59 +112,229 @@ jobs:
       - name: Deploy Qt Windows
         if: matrix.os_name == 'windows'
         run: |
-          Get-ChildItem -Path build/ -Include *.cpp, *.h, *.obj, *.res, *.qrc, *.qm -Recurse | Remove-Item -Force
-          windeployqt6 --exclude-plugins qsvgicon,qsvg,qico,qjpeg,qgif,qnetworklistmanager,qtuiotouchplugin --no-opengl-sw --no-system-dxc-compiler --no-compiler-runtime --no-translations --no-system-d3d-compiler build/release/HeadsetControl-GUI.exe
-          
-      - name: Deploy Qt
+          New-Item -ItemType Directory -Force build/windows-dist | Out-Null
+          Copy-Item -LiteralPath build/release/HeadsetControl-GUI.exe -Destination build/windows-dist/
+          windeployqt6 --exclude-plugins qsvgicon,qsvg,qico,qjpeg,qgif,qnetworklistmanager,qtuiotouchplugin --no-opengl-sw --no-system-dxc-compiler --no-compiler-runtime --no-translations --no-system-d3d-compiler build/windows-dist/HeadsetControl-GUI.exe
+
+      - name: Create Linux tarball
         if: matrix.os_name == 'linux'
         run: |
-          mkdir -p build/release/
-          cp build/HeadsetControl-GUI build/release/
+          archive_dir=build/archive/HeadsetControl-GUI
+          install -Dm755 build/HeadsetControl-GUI "$archive_dir/HeadsetControl-GUI"
+          install -Dm644 LICENSE "$archive_dir/LICENSE"
+          install -Dm644 README.md "$archive_dir/README.md"
+          tar -czf HeadsetControl-GUI_linux_x86_64.tar.gz -C build/archive HeadsetControl-GUI
 
-      - name: zip binaries folder
+      - name: Build AppImage
+        if: matrix.os_name == 'linux'
+        run: bash data/linux/build-appimage.sh
+
+      - name: Create Windows ZIP
+        if: matrix.os_name == 'windows'
         run: |
-          cd build/release/
+          cd build/windows-dist/
           zip -r ../../HeadsetControl-GUI_${{ matrix.os_name }}_${{ matrix.architecture }}.zip .
-      
+
+      - name: Build Windows installer
+        if: matrix.os_name == 'windows'
+        run: ./data/windows/build-installer.ps1 -Version $env:GUI_VERSION -OutputDirectory .
+
+      - name: Test Windows installer
+        if: matrix.os_name == 'windows'
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'HeadsetControl-GUI Setup Test'
+          $setupLog = Join-Path $env:RUNNER_TEMP 'HeadsetControl-GUI Setup.log'
+          $setup = Start-Process -FilePath '.\HeadsetControl-GUI_windows_x64_setup.exe' -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=`"$installDir`"", "/LOG=`"$setupLog`""
+          ) -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
+              if (Test-Path -LiteralPath $setupLog) { Get-Content -LiteralPath $setupLog -Tail 40 }
+              throw "Setup exited with $($setup.ExitCode)."
+          }
+          foreach ($file in 'HeadsetControl-GUI.exe', 'Qt6Core.dll', 'platforms\qwindows.dll', 'msvcp140.dll') {
+              if (-not (Test-Path -LiteralPath (Join-Path $installDir $file))) {
+                  throw "Setup did not install $file."
+              }
+          }
+          & "$installDir/headsetcontrol.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw 'The bundled HeadsetControl CLI could not start.' }
+          $uninstall = Start-Process -FilePath "$installDir/unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -WindowStyle Hidden -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath "$installDir/HeadsetControl-GUI.exe")) {
+              throw 'The Windows uninstall did not complete successfully.'
+          }
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: HeadsetControl-GUI_${{ matrix.os_name }}_${{ matrix.architecture }}
-          path: HeadsetControl-GUI_${{ matrix.os_name }}_${{ matrix.architecture }}.zip
+          path: |
+            HeadsetControl-GUI_${{ matrix.os_name }}_${{ matrix.architecture }}.zip
+            HeadsetControl-GUI_windows_x64_setup.exe
+            HeadsetControl-GUI_linux_x86_64.AppImage
+            HeadsetControl-GUI_linux_x86_64.tar.gz
+          if-no-files-found: error
+
+  build-flatpak:
+    needs: release-version
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set Flatpak build version
+        run: |
+          sed -i "s/\"GUI_VERSION\": \"dev\"/\"GUI_VERSION\": \"$GUI_VERSION\"/" \
+            data/linux/org.headsetcontrol.HeadsetControl-GUI.json
+      - name: Build Flatpak bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: data/linux/org.headsetcontrol.HeadsetControl-GUI.json
+          bundle: HeadsetControl-GUI_linux_x86_64.flatpak
+          artifact-name: HeadsetControl-GUI_flatpak_x86_64
+
+  build-rpm:
+    needs: release-version
+    runs-on: ubuntu-latest
+    container: fedora:44
+    steps:
+      - name: Install RPM build tools
+        run: |
+          dnf -y install git gcc-c++ make rpm-build redhat-rpm-config \
+            qt6-qtbase-devel qt6-linguist desktop-file-utils tar gzip
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Fedora RPM
+        shell: bash
+        env:
+          RPM_VERSION: ${{ needs.release-version.outputs.package-version }}
+        run: |
+          rpm_root="$RUNNER_TEMP/rpmbuild"
+          mkdir -p "$rpm_root/SOURCES" dist
+          source_name="headsetcontrol-gui-$RPM_VERSION"
+          git archive --format=tar.gz --prefix="$source_name/" \
+            --output="$rpm_root/SOURCES/$source_name.tar.gz" HEAD
+          rpmbuild -bb data/linux/headsetcontrol-gui.spec \
+            --define "_topdir $rpm_root" \
+            --define "package_version $RPM_VERSION" \
+            --define "gui_version $GUI_VERSION"
+          rpm_release=$(rpm --eval '1%{?dist}')
+          package="$rpm_root/RPMS/x86_64/headsetcontrol-gui-$RPM_VERSION-$rpm_release.x86_64.rpm"
+          rpm -qpl "$package"
+          cp "$package" "dist/HeadsetControl-GUI_${RPM_VERSION}-${rpm_release}.x86_64.rpm"
+      - name: Upload Fedora RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeadsetControl-GUI_rpm_x86_64
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  build-deb:
+    needs: release-version
+    runs-on: ubuntu-latest
+    container: debian:13
+    steps:
+      - name: Install Debian build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential debhelper \
+            desktop-file-utils git qmake6 qt6-base-dev qt6-l10n-tools
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Debian package
+        shell: bash
+        env:
+          DEB_VERSION: ${{ needs.release-version.outputs.package-version }}-1
+          DEB_BUILD_OPTIONS: noautodbgsym
+        run: |
+          cp -r data/linux/debian debian
+          chmod +x debian/rules
+          changelog_date=$(git show -s --format=%cD HEAD)
+          cat > debian/changelog <<EOF
+          headsetcontrol-gui ($DEB_VERSION) trixie; urgency=medium
+
+            * Build HeadsetControl-GUI $GUI_VERSION.
+
+           -- HeadsetControl-GUI contributors <HeadsetControl-GUI@users.noreply.github.com>  $changelog_date
+          EOF
+          dpkg-buildpackage -b -us -uc
+          deb_arch=$(dpkg --print-architecture)
+          package="../headsetcontrol-gui_${DEB_VERSION}_${deb_arch}.deb"
+          dpkg-deb --info "$package"
+          dpkg-deb --contents "$package"
+          install -Dm644 "$package" "dist/HeadsetControl-GUI_${DEB_VERSION}_${deb_arch}.deb"
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeadsetControl-GUI_deb_amd64
+          path: dist/*.deb
+          if-no-files-found: error
 
   create-release:
-    if: ${{ inputs.publish }}
-    needs: [build]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    needs: [build, build-flatpak, build-rpm, build-deb]
     runs-on: ubuntu-latest
+    concurrency:
+      group: release-${{ inputs.version }}
+    permissions:
+      contents: write
     steps:
-        - uses: actions/checkout@v4
-        - name: Update continuous tag
-          if: inputs.version == 'continuous'
-          run: gh release delete continuous --cleanup-tag || true
-          env:
-            GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
-        - name: Download Artifact
-          uses: actions/download-artifact@v4
-          with:
-            merge-multiple: true
-        - name: Deploy continuous
-          uses: crowbarmaster/GH-Automatic-Releases@latest
-          with:
-            repo_token: ${{ secrets.GITHUB_TOKEN }}
-            automatic_release_tag: ${{ inputs.version }}
-            prerelease: ${{ inputs.prerelease }}
-            title: Release ${{ inputs.version }}
-            files: |
-              HeadsetControl-GUI_*
-            body: |
-              ## Contributor
-              @nicola02nb Mantainer
-  
-              ## Credits
-              @Sapd for [HeadsetControl](https://github.com/Sapd/HeadsetControl)
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: HeadsetControl-GUI_*
+          path: dist
+          merge-multiple: true
+      - name: Generate release checksums
+        working-directory: dist
+        run: |
+          deb_packages=(HeadsetControl-GUI_*.deb)
+          rpm_packages=(HeadsetControl-GUI_*.rpm)
+          sha256sum HeadsetControl-GUI_windows_x64.zip HeadsetControl-GUI_linux_x86_64.tar.gz \
+            HeadsetControl-GUI_windows_x64_setup.exe \
+            HeadsetControl-GUI_linux_x86_64.AppImage HeadsetControl-GUI_linux_x86_64.flatpak \
+            "${deb_packages[@]}" "${rpm_packages[@]}" > HeadsetControl-GUI_SHA256SUMS.txt
+      - name: Update continuous tag
+        if: inputs.version == 'continuous'
+        run: |
+          if gh release view continuous >/dev/null 2>&1; then
+            gh release delete continuous --cleanup-tag --yes
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+      - name: Publish release
+        uses: crowbarmaster/GH-Automatic-Releases@latest
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          automatic_release_tag: ${{ inputs.version }}
+          prerelease: ${{ inputs.prerelease }}
+          title: Release ${{ inputs.version }}
+          files: |
+            dist/HeadsetControl-GUI_*
+          body: |
+            ## Windows downloads
+            The x64 setup EXE installs the GUI and HeadsetControl for the current user.
+            The portable ZIP is also available.
+
+            ## Linux downloads
+            AppImage for portable use, Flatpak bundle with HeadsetControl included,
+            Debian 13 DEB, Fedora 44 RPM, and a tar.gz archive. SHA-256 checksums cover all packages.
+
+            [Source for the HeadsetControl CLI bundled with Windows Setup and Flatpak](https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0).
+
+            ## Contributor
+            @nicola02nb Maintainer
+
+            ## Credits
+            @Sapd for [HeadsetControl](https://github.com/Sapd/HeadsetControl)
 
   winget-release:
-    if: ${{ inputs.publish && !(startsWith(github.ref, 'refs/tags/continuous') || inputs.prerelease) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && inputs.version != 'continuous' && !inputs.prerelease }}
     needs: [create-release]
     runs-on: ubuntu-latest
     steps:
@@ -145,6 +343,6 @@ jobs:
       with:
         identifier: "LeoKlaus.HeadsetControl-GUI"
         release-tag: ${{ inputs.version }}
-        installers-regex: "\\.zip$"
+        installers-regex: "HeadsetControl-GUI_windows_x64\\.zip$"
         token: ${{ secrets.WINGET_DEPLOY_TOKEN }}
         fork-user: "HeadsetControl-GUI"
