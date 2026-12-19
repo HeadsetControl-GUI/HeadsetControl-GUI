@@ -24,6 +24,7 @@ public:
 
     bool runOnstartup = false;
     bool terminateOnClose = false;
+    bool testDeviceEnabled = false;
 
     bool notificationHeadsetDisconnected = true;
     bool notificationBatteryFull = true;

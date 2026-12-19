@@ -26,6 +26,7 @@ Settings loadSettingsFromFile(const QString &filePath)
         if (json.contains("terminateOnClose")) {
             s.terminateOnClose = json["terminateOnClose"].toBool();
         }
+        s.testDeviceEnabled = json["testDeviceEnabled"].toBool(false);
         if (json.contains("notificationHeadsetDisconnected")) {
             s.notificationHeadsetDisconnected = json["notificationHeadsetDisconnected"].toBool();
         }
@@ -92,6 +93,7 @@ void saveSettingstoFile(const Settings &settings, const QString &filePath)
     QJsonObject json;
     json["runOnStartup"] = settings.runOnstartup;
     json["terminateOnClose"] = settings.terminateOnClose;
+    json["testDeviceEnabled"] = settings.testDeviceEnabled;
     json["notificationHeadsetDisconnected"] = settings.notificationHeadsetDisconnected;
     json["notificationBatteryFull"] = settings.notificationBatteryFull;
     json["notificationBatteryLow"] = settings.notificationBatteryLow;

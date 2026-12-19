@@ -15,6 +15,14 @@ SettingsWindow::SettingsWindow(const Settings &programSettings, QWidget *parent)
     setModal(true);
     ui->setupUi(this);
 
+    QFont labelFont = ui->runonstartupLabel->font();
+    labelFont.setBold(true);
+    const auto labels = findChildren<QLabel *>();
+    for (QLabel *label : labels) {
+        if (label != ui->commandexeLabel)
+            label->setFont(labelFont);
+    }
+
     connect(ui->runonstartupCheckBox, &QCheckBox::clicked, this, &SettingsWindow::setRunOnStartup);
     connect(ui->selectstyleComboBox,
             &QComboBox::currentTextChanged,
@@ -27,6 +35,7 @@ SettingsWindow::SettingsWindow(const Settings &programSettings, QWidget *parent)
 
     ui->runonstartupCheckBox->setChecked(programSettings.runOnstartup);
     ui->terminateOnCloseCheckBox->setChecked(programSettings.terminateOnClose);
+    ui->testDeviceCheckBox->setChecked(programSettings.testDeviceEnabled);
 
     ui->headsetdisconnectednotificationCheckBox->setChecked(programSettings.notificationHeadsetDisconnected);
     ui->batteryfullnotificationCheckBox->setChecked(programSettings.notificationBatteryFull);
@@ -64,9 +73,10 @@ SettingsWindow::SettingsWindow(const Settings &programSettings, QWidget *parent)
 
 Settings SettingsWindow::getSettings()
 {
-    Settings settings;
+    Settings settings = tempSettings;
     settings.runOnstartup = ui->runonstartupCheckBox->isChecked();
     settings.terminateOnClose = ui->terminateOnCloseCheckBox->isChecked();
+    settings.testDeviceEnabled = ui->testDeviceCheckBox->isChecked();
     settings.notificationHeadsetDisconnected = ui->headsetdisconnectednotificationCheckBox->isChecked();
     settings.notificationBatteryFull = ui->batteryfullnotificationCheckBox->isChecked();
     settings.notificationBatteryLow = ui->batterylownotificationCheckBox->isChecked();
@@ -78,11 +88,6 @@ Settings SettingsWindow::getSettings()
     settings.commandArgs = ui->commandargumentsValue->text();
     settings.msecCommandIntervalTime = ui->commandintervaltimeDoubleSpinBox->value() * 1000;
     settings.updateChannel = ui->updateChannelComboBox->currentText();
-
-    settings.reapplyAtInterval = tempSettings.reapplyAtInterval;
-    settings.reapplyConfigInterval = tempSettings.reapplyConfigInterval;
-    settings.applyOnConnect = tempSettings.applyOnConnect;
-    settings.reapplyCapabilities = tempSettings.reapplyCapabilities;
 
     return settings;
 }

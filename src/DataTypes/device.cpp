@@ -4,15 +4,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QProcess>
+#include <QRegularExpression>
 
 Battery::Battery() {}
-
-Battery::Battery(QString stat, int lev)
-{
-    status = stat;
-    level = lev;
-}
 
 Equalizer::Equalizer() {}
 
@@ -43,6 +37,16 @@ Capability parseCapability(const QString& cap) {
     if (cap == "CAP_MICROPHONE_VOLUME") return Capability::MICROPHONE_VOLUME;
     if (cap == "CAP_BT_WHEN_POWERED_ON") return Capability::BT_WHEN_POWERED_ON;
     if (cap == "CAP_BT_CALL_VOLUME") return Capability::BT_CALL_VOLUME;
+    if (cap == "CAP_PARAMETRIC_EQUALIZER") return Capability::PARAMETRIC_EQUALIZER;
+    if (cap == "CAP_NOISE_FILTER") return Capability::NOISE_FILTER;
+    if (cap == "CAP_SIDETONE_STATUS") return Capability::SIDETONE_STATUS;
+    if (cap == "CAP_ANC") return Capability::ANC;
+    if (cap == "CAP_ANC_STARTUP_MODE") return Capability::ANC_STARTUP_MODE;
+    if (cap == "CAP_ANC_BUTTON_MODES") return Capability::ANC_BUTTON_MODES;
+    if (cap == "CAP_MICROPHONE_ATTACHMENT_STATUS") return Capability::MICROPHONE_ATTACHMENT_STATUS;
+    if (cap == "CAP_MICROPHONE_MUTE_STATUS") return Capability::MICROPHONE_MUTE_STATUS;
+    if (cap == "CAP_HEADSET_VOLUME") return Capability::HEADSET_VOLUME;
+    if (cap == "CAP_LIGHT_COLOR") return Capability::LIGHT_COLOR;
     return Capability::UNKNOWN;
 }
 
@@ -64,9 +68,38 @@ QDebug operator<<(QDebug debug, const Capability &capability)
     case Capability::MICROPHONE_VOLUME: debug << "CAP_MICROPHONE_VOLUME"; break;
     case Capability::BT_WHEN_POWERED_ON: debug << "CAP_BT_WHEN_POWERED_ON"; break;
     case Capability::BT_CALL_VOLUME: debug << "CAP_BT_CALL_VOLUME"; break;
+    case Capability::PARAMETRIC_EQUALIZER: debug << "CAP_PARAMETRIC_EQUALIZER"; break;
+    case Capability::NOISE_FILTER: debug << "CAP_NOISE_FILTER"; break;
+    case Capability::SIDETONE_STATUS: debug << "CAP_SIDETONE_STATUS"; break;
+    case Capability::ANC: debug << "CAP_ANC"; break;
+    case Capability::ANC_STARTUP_MODE: debug << "CAP_ANC_STARTUP_MODE"; break;
+    case Capability::ANC_BUTTON_MODES: debug << "CAP_ANC_BUTTON_MODES"; break;
+    case Capability::MICROPHONE_ATTACHMENT_STATUS: debug << "CAP_MICROPHONE_ATTACHMENT_STATUS"; break;
+    case Capability::MICROPHONE_MUTE_STATUS: debug << "CAP_MICROPHONE_MUTE_STATUS"; break;
+    case Capability::HEADSET_VOLUME: debug << "CAP_HEADSET_VOLUME"; break;
+    case Capability::LIGHT_COLOR: debug << "CAP_LIGHT_COLOR"; break;
     case Capability::UNKNOWN: debug << "CAP_UNKNOWN"; break;
     }
     return debug;
+}
+
+const QList<DeviceSetting> &additionalDeviceSettings()
+{
+    static const QList<DeviceSetting> settings = {
+        {Capability::PARAMETRIC_EQUALIZER, "parametric_equalizer", "--parametric-equalizer"},
+        {Capability::NOISE_FILTER, "noise_filter", "--noise-filter"},
+        {Capability::ANC, "anc", "--anc"},
+        {Capability::ANC_STARTUP_MODE, "anc_startup_mode", "--anc-startup-mode"},
+        {Capability::ANC_BUTTON_MODES, "anc_button_modes", "--anc-button-modes"},
+        {Capability::HEADSET_VOLUME, "headset_volume", "--volume"},
+        {Capability::LIGHT_COLOR, "light_color", "--light-color"},
+    };
+    return settings;
+}
+
+static int parseToggleStatus(const QJsonValue &value)
+{
+    return value.isBool() ? static_cast<int>(value.toBool()) : value.toInt(-1);
 }
 
 Device::Device(const QJsonObject &jsonObj, QString jsonData)
@@ -83,25 +116,45 @@ Device::Device(const QJsonObject &jsonObj, QString jsonData)
     for (const QJsonValue &value : std::as_const(caps)) {
         capabilities.insert(parseCapability(value.toString()));
     }
+    const QJsonArray readable = jsonObj["readable_capabilities"].toArray();
+    for (const auto &value : readable) {
+        readableCapabilities.insert(parseCapability(value.toString()));
+    }
     if (capabilities.contains(Capability::BATTERY_STATUS)) {
-        QJsonObject jEq = jsonObj["battery"].toObject();
-        battery = Battery(jEq["status"].toString(), jEq["level"].toInt());
+        const QJsonObject info = jsonObj["battery"].toObject();
+        battery.status = info["status"].toString();
+        battery.level = info["level"].toInt(-1);
+        battery.voltageMv = info["voltage_mv"].toInt(-1);
+        battery.timeToFull = info["time_to_full_min"].toInt(-1);
+        battery.timeToEmpty = info["time_to_empty_min"].toInt(-1);
     }
-    if (capabilities.contains(Capability::CHATMIX_STATUS)) {
-        chatmix = jsonObj["chatmix"].toInt();
-    }
+    chatmix = jsonObj["chatmix"].toInt(-1);
+    const QJsonObject sidetoneInfo = jsonObj["sidetone"].toObject();
+    currentSidetone = sidetoneInfo["level"].toInt(-1);
+    sidetoneName = sidetoneInfo["name"].toString();
+    currentVolume = jsonObj["headset_volume"].toObject()["level"].toInt(-1);
+    microphoneAttached = parseToggleStatus(jsonObj["mic_attached"]);
+    microphoneMuted = parseToggleStatus(jsonObj["mic_muted"]);
+    parametricEqualizer = jsonObj["parametric_equalizer"].toObject();
 
     if (capabilities.contains(Capability::EQUALIZER_PRESET)) {
+        equalizerPresetCount = jsonObj["equalizer_presets_count"].toInt();
         if (jsonObj.contains("equalizer_presets") && jsonObj["equalizer_presets"].isObject()) {
             QJsonObject equalizerPresets = jsonObj["equalizer_presets"].toObject();
 
-            // Parse the original JSON string to find the order of keys
-            static QRegularExpression re("\"(\\w+)\":\\s*\\[");
-            QRegularExpressionMatchIterator i = re.globalMatch(jsonData);
-            while (i.hasNext()) {
-                QRegularExpressionMatch match = i.next();
-                QString presetName = match.captured(1);
-                if (equalizerPresets.contains(presetName)) {
+            // Qt sorts object keys, but the CLI accepts the original preset index.
+            static const QRegularExpression groups(R"re("equalizer_presets"\s*:\s*(\{[^}]*\}))re");
+            static const QRegularExpression entries(R"re("((?:[^"\\]|\\.)*)"\s*:\s*\[)re");
+            auto matches = groups.globalMatch(jsonData);
+            while (matches.hasNext()) {
+                const QString group = matches.next().captured(1);
+                if (QJsonDocument::fromJson(group.toUtf8()).object() != equalizerPresets)
+                    continue;
+
+                auto presets = entries.globalMatch(group);
+                while (presets.hasNext()) {
+                    const QByteArray key = "[\"" + presets.next().captured(1).toUtf8() + "\"]";
+                    const QString presetName = QJsonDocument::fromJson(key).array().at(0).toString();
                     EqualizerPreset preset;
                     preset.name = presetName;
 
@@ -112,8 +165,10 @@ Device::Device(const QJsonObject &jsonObj, QString jsonData)
 
                     presets_list.append(preset);
                 }
+                break;
             }
         }
+        equalizerPresetCount = qMax(equalizerPresetCount, static_cast<int>(presets_list.size()));
     }
     if (capabilities.contains(Capability::EQUALIZER)) {
         QJsonObject jEq = jsonObj["equalizer"].toObject();
@@ -123,7 +178,6 @@ Device::Device(const QJsonObject &jsonObj, QString jsonData)
                                   jEq["step"].toDouble(),
                                   jEq["min"].toInt(),
                                   jEq["max"].toInt());
-            equalizer_curve = QVector<double>(equalizer.bands_number, equalizer.band_baseline);
         }
     }
 }
@@ -144,6 +198,12 @@ bool Device::operator==(const Device *d) const
     return this->id_vendor == d->id_vendor && this->id_product == d->id_product;
 }
 
+bool Device::isConnected() const
+{
+    return !capabilities.contains(Capability::BATTERY_STATUS)
+        || battery.status == "BATTERY_AVAILABLE" || battery.status == "BATTERY_CHARGING";
+}
+
 void Device::copyConfig(Device* device){
     this->lights = device->lights;
     this->sidetone = device->sidetone;
@@ -158,6 +218,7 @@ void Device::copyConfig(Device* device){
     this->mic_volume = device->mic_volume;
     this->bt_when_powered_on = device->bt_when_powered_on;
     this->bt_call_volume = device->bt_call_volume;
+    this->additionalSettings = device->additionalSettings;
 }
 
 void Device::updateConfig(const QList<Device *> &list){
@@ -172,6 +233,11 @@ void Device::updateInfo(const Device *new_device)
     this->status = new_device->status;
     this->battery = new_device->battery;
     this->chatmix = new_device->chatmix;
+    this->currentSidetone = new_device->currentSidetone;
+    this->sidetoneName = new_device->sidetoneName;
+    this->currentVolume = new_device->currentVolume;
+    this->microphoneAttached = new_device->microphoneAttached;
+    this->microphoneMuted = new_device->microphoneMuted;
 }
 
 QJsonObject Device::toJson() const
@@ -197,6 +263,10 @@ QJsonObject Device::toJson() const
     json["mic_volume"] = mic_volume;
     json["bt_when_powered_on"] = bt_when_powered_on;
     json["bt_call_volume"] = bt_call_volume;
+    for (const auto &setting : additionalDeviceSettings()) {
+        if (additionalSettings.contains(setting.capability))
+            json[setting.key] = additionalSettings.value(setting.capability);
+    }
 
     return json;
 }
@@ -229,6 +299,11 @@ Device *Device::fromJson(
     newDev->mic_volume = json["mic_volume"].toInt();
     newDev->bt_when_powered_on = json["bt_when_powered_on"].toInt();
     newDev->bt_call_volume = json["bt_call_volume"].toInt();
+    for (const auto &setting : additionalDeviceSettings()) {
+        const QString value = json[setting.key].toString();
+        if (!value.isEmpty())
+            newDev->additionalSettings.insert(setting.capability, value);
+    }
 
     return newDev;
 }

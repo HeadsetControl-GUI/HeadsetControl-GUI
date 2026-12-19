@@ -20,6 +20,21 @@ ReapplyConfigWindow::ReapplyConfigWindow(const Settings &programSettings, QWidge
     capMap["bt_power"] = ui->cap_bt_power;
     capMap["bt_volume"] = ui->cap_bt_volume;
 
+    const QList<QPair<QString, QString>> deviceOptions = {
+        {"parametric_equalizer", tr("Parametric equalizer")},
+        {"noise_filter", tr("Microphone noise filter")},
+        {"anc", tr("Noise control")},
+        {"anc_startup_mode", tr("Noise control at power-on")},
+        {"anc_button_modes", tr("Noise control button")},
+        {"headset_volume", tr("Headset volume")},
+        {"light_color", tr("LED color")},
+    };
+    for (const auto &[key, label] : deviceOptions) {
+        auto *checkBox = new QCheckBox(label);
+        ui->verticalLayout_2->addWidget(checkBox);
+        capMap.insert(key, checkBox);
+    }
+
     loadSettings();
 }
 

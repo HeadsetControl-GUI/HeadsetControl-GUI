@@ -15,6 +15,7 @@ SOURCES += \
     src/DataTypes/device.cpp \
     src/DataTypes/settings.cpp \
     src/UI/dialoginfo.cpp \
+    src/UI/devicecontrols.cpp \
     src/UI/loaddevicewindow.cpp \
     src/UI/mainwindow.cpp \
     src/UI/reapplyconfigwindow.cpp \
@@ -28,6 +29,7 @@ HEADERS += \
     src/UI/mainwindow.h \
     src/UI/reapplyconfigwindow.h \
     src/UI/settingswindow.h \
+    src/UI/valueslider.h \
     src/Utils/headsetcontrolapi.h \
     src/Utils/utils.h
 

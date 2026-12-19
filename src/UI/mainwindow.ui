@@ -682,7 +682,7 @@ Model:</string>
               <enum>QLayout::SizeConstraint::SetDefaultConstraint</enum>
              </property>
              <item>
-              <widget class="QSlider" name="sidetoneSlider">
+              <widget class="ValueSlider" name="sidetoneSlider">
                <property name="maximum">
                 <number>128</number>
                </property>
@@ -984,9 +984,9 @@ Model:</string>
            <item>
             <layout class="QVBoxLayout" name="verticalLayout_2">
              <item>
-              <widget class="QSlider" name="inactivitySlider">
+              <widget class="ValueSlider" name="inactivitySlider">
                <property name="minimum">
-                <number>1</number>
+                <number>0</number>
                </property>
                <property name="maximum">
                 <number>90</number>
@@ -1616,7 +1616,7 @@ Model:</string>
            <item>
             <layout class="QVBoxLayout" name="verticalLayout_5">
              <item>
-              <widget class="QSlider" name="muteledbrightnessSlider">
+              <widget class="ValueSlider" name="muteledbrightnessSlider">
                <property name="maximum">
                 <number>3</number>
                </property>
@@ -1724,7 +1724,7 @@ Model:</string>
            <item>
             <layout class="QVBoxLayout" name="verticalLayout_3">
              <item>
-              <widget class="QSlider" name="micvolumeSlider">
+              <widget class="ValueSlider" name="micvolumeSlider">
                <property name="maximum">
                 <number>128</number>
                </property>
@@ -2095,6 +2095,13 @@ Model:</string>
    </property>
   </action>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>ValueSlider</class>
+   <extends>QSlider</extends>
+   <header>valueslider.h</header>
+  </customwidget>
+ </customwidgets>
  <tabstops>
   <tabstop>offlightButton</tabstop>
   <tabstop>onlightButton</tabstop>

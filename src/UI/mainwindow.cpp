@@ -7,6 +7,7 @@
 #include "loaddevicewindow.h"
 #include "settingswindow.h"
 #include "utils.h"
+#include "valueslider.h"
 
 #include <QFile>
 #include <QFileDialog>
@@ -29,12 +30,6 @@ MainWindow::MainWindow(QWidget *parent)
     , timerReapplyConfig(new QTimer(this))
     , API(HeadsetControlAPI(HEADSETCONTROL_DIRECTORY))
 {
-    qDebug() << "Headsetcontrol";
-    qDebug() << "Name:" << API.getName();
-    qDebug() << "Version:" << API.getVersion();
-    qDebug() << "ApiVersion:" << API.getApiVersion();
-    qDebug() << "HidApiVersion:" << API.getHidApiVersion();
-    qDebug();
     qDebug() << "Headsetcontrol-GUI";
     qDebug() << "Version" << qApp->applicationVersion();
     qDebug() << "AppPath" << PROGRAM_CONFIG_PATH;
@@ -44,19 +39,23 @@ MainWindow::MainWindow(QWidget *parent)
 
     QDir().mkpath(PROGRAM_CONFIG_PATH);
     settings = loadSettingsFromFile(PROGRAM_SETTINGS_FILEPATH);
-    API.setSelectedDevice(settings.lastSelectedVendorID, settings.lastSelectedProductID);
     defaultStyle = styleSheet();
 
     setupTrayIcon();
     ui->setupUi(this);
+    ui->inactivitySlider->setValueDisplay(1, QStringLiteral(" min"));
+    setupDeviceControls();
     bindEvents();
 
     updateIconsTheme();
     updateStyle();
 
-    updateGUI();
+    restoreSelectedDevice();
+    qDebug() << API.getName() << API.getVersion() << "API:" << API.getApiVersion()
+             << "HID API:" << API.getHidApiVersion();
 
     connect(&API, &HeadsetControlAPI::actionSuccesful, this, &::MainWindow::saveDevicesSettings);
+    connect(&API, &HeadsetControlAPI::actionSuccesful, this, &MainWindow::refreshDeviceStatus);
 
     connect(timerGUI, &QTimer::timeout, this, &::MainWindow::updateGUI);
     timerGUI->start(settings.msecUpdateIntervalTime);
@@ -78,22 +77,24 @@ void sobstituteArgs(QStringList &args, const Device* device){
 }
 
 void MainWindow::sendCommand(){
+    if (!selectedDevice)
+        return;
     API.updateChatMix();
-    QProcess *proc = new QProcess();
+    QProcess proc;
     QStringList args = QStringList();
     if(settings.commandArgs != ""){
         args = settings.commandArgs.split(" ");
     }
 
     sobstituteArgs(args, selectedDevice);
-    proc->setProgram(settings.commandExe);
-    proc->setArguments(args);
+    proc.setProgram(settings.commandExe);
+    proc.setArguments(args);
 
-    proc->start();
-    proc->waitForFinished();
-    qDebug() << "Command Output:\t" << proc->readAllStandardOutput();
-    qDebug() << "ExitStatus:\t" << proc->exitStatus();
-    qDebug() << "ExitCode:\t" << proc->exitCode();
+    proc.start();
+    proc.waitForFinished();
+    qDebug() << "Command Output:\t" << proc.readAllStandardOutput();
+    qDebug() << "ExitStatus:\t" << proc.exitStatus();
+    qDebug() << "ExitCode:\t" << proc.exitCode();
 }
 
 MainWindow::~MainWindow()
@@ -251,20 +252,22 @@ void MainWindow::setupTrayIcon()
     ledOff = trayMenu->addAction(tr("Turn Lights Off"), &API, [=]() {
         API.setLights(false);
     });
-    trayMenu->addAction(tr("Toggle Sidetone"), &API, [=]() {
-        int previousSidetone = selectedDevice->previous_sidetone;
-        int currentSidetone = selectedDevice->sidetone;
+    toggleSidetone = trayMenu->addAction(tr("Toggle Sidetone"), this, [this]() {
+        if (!selectedDevice || !selectedDevice->capabilities.contains(Capability::SIDETONE))
+            return;
 
-        selectedDevice->previous_sidetone = currentSidetone;
-
-        if (currentSidetone > 0) API.setSidetone(0, true);
-        else if (previousSidetone <= 0 && currentSidetone == 0) {
-            API.setSidetone(128, true);
-            selectedDevice->previous_sidetone = 128;
+        const int currentSidetone = selectedDevice->currentSidetone >= 0
+            ? selectedDevice->currentSidetone : selectedDevice->sidetone;
+        if (currentSidetone > 0) {
+            selectedDevice->previous_sidetone = currentSidetone;
+            API.setSidetone(0);
+        } else {
+            const int previous = selectedDevice->previous_sidetone;
+            API.setSidetone(previous > 0 ? previous : 128);
         }
-        else API.setSidetone(previousSidetone, true);
 
-        ui->sidetoneSlider->setSliderPosition(API.getSelectedDevice()->sidetone);
+        if (selectedDevice->sidetone >= 0)
+            ui->sidetoneSlider->setSliderPosition(selectedDevice->sidetone);
     });
 
     trayMenu->addAction(tr("Exit"), this, &QApplication::quit);
@@ -368,10 +371,21 @@ void MainWindow::rescaleAndMoveWindow()
 
 void MainWindow::resetGUI()
 {
+    // Clear the previous headset's choices before loading the new device's saved values.
+    const auto choices = ui->tabWidget->findChildren<QRadioButton *>();
+    for (auto *choice : choices) {
+        choice->setAutoExclusive(false);
+        choice->setChecked(false);
+        choice->setAutoExclusive(true);
+    }
+
     trayIcon->setIcon(QIcon::fromTheme("headphones"));
     trayIcon->setToolTip("HeadsetControl");
     ledOn->setEnabled(false);
     ledOff->setEnabled(false);
+    toggleSidetone->setEnabled(false);
+    for (auto *row : std::as_const(deviceControlRows))
+        row->hide();
 
     ui->missingheadsetcontrolFrame->setHidden(false);
     ui->notSupportedFrame->setHidden(false);
@@ -381,10 +395,9 @@ void MainWindow::resetGUI()
     ui->batteryPercentage->setText("");
 
     ui->tabWidget->hide();
-    ui->tabWidget->setTabEnabled(3, false);
-    ui->tabWidget->setTabEnabled(2, false);
-    ui->tabWidget->setTabEnabled(1, false);
-    ui->tabWidget->setTabEnabled(0, false);
+    for (int tab = 0; tab < ui->tabWidget->count(); ++tab)
+        ui->tabWidget->setTabEnabled(tab, false);
+    ui->tabWidget->setTabVisible(ui->tabWidget->indexOf(audioTab), false);
 
     ui->lightFrame->setHidden(true);
     ui->voicepromptFrame->setHidden(true);
@@ -416,6 +429,15 @@ void MainWindow::sendAppNotification(const QString &title,
 }
 
 //Devices Managing Section
+void MainWindow::restoreSelectedDevice()
+{
+    ui->actionLoad_Device->setEnabled(!settings.testDeviceEnabled);
+    selectedDevice = nullptr;
+    API.setSelectedDevice(settings.lastSelectedVendorID, settings.lastSelectedProductID,
+                          settings.testDeviceEnabled);
+    updateGUI();
+}
+
 void MainWindow::loadDevice()
 {
     resetGUI();
@@ -432,7 +454,7 @@ void MainWindow::loadDevice()
 
     selectedDevice = API.getSelectedDevice();
     if (selectedDevice == nullptr) {
-        API.setSelectedDevice("0", "0");
+        API.setSelectedDevice("0", "0", settings.testDeviceEnabled);
         selectedDevice = API.getSelectedDevice();
     }
 
@@ -475,6 +497,7 @@ void MainWindow::loadDevice()
     if (capabilities.contains(Capability::SIDETONE)) {
         ui->sidetoneFrame->setHidden(false);
         ui->tabWidget->setTabEnabled(0, true);
+        toggleSidetone->setEnabled(true);
     }
     if (capabilities.contains(Capability::VOICE_PROMPTS)) {
         ui->voicepromptFrame->setHidden(false);
@@ -495,7 +518,7 @@ void MainWindow::loadDevice()
         qDebug() << "Chatmix:\t" << QString::number(selectedDevice->chatmix);
     }
     // Equalizer Section
-    if (capabilities.contains(Capability::EQUALIZER_PRESET) && !selectedDevice->presets_list.empty()) {
+    if (capabilities.contains(Capability::EQUALIZER_PRESET) && selectedDevice->equalizerPresetCount > 0) {
         ui->equalizerpresetFrame->setHidden(false);
         ui->tabWidget->setTabEnabled(1, true);
     }
@@ -532,32 +555,32 @@ void MainWindow::loadDevice()
 
     qDebug();
     loadGUIValues();
+    loadDeviceControls();
+    if (settings.applyOnConnect && selectedDevice->isConnected())
+        reapplySettings();
     rescaleAndMoveWindow();
 }
 
 void MainWindow::loadGUIValues()
 {
-    if (selectedDevice->lights >= 0) {
-        ui->onlightButton->setChecked(selectedDevice->lights);
-        ui->offlightButton->setChecked(!selectedDevice->lights);
-    }
-    if (selectedDevice->sidetone >= 0) {
-        ui->sidetoneSlider->setSliderPosition(selectedDevice->sidetone);
-    }
+    ui->onlightButton->setChecked(selectedDevice->lights == 1);
+    ui->offlightButton->setChecked(selectedDevice->lights == 0);
+    const int sidetone = selectedDevice->currentSidetone >= 0
+        ? selectedDevice->currentSidetone : selectedDevice->sidetone;
+    ui->sidetoneSlider->setSliderPosition(qMax(0, sidetone));
     if (selectedDevice->voice_prompts >= 0) {
         ui->voiceOnButton->setChecked(selectedDevice->voice_prompts);
         ui->voiceOffButton->setChecked(!selectedDevice->voice_prompts);
     }
-    if (selectedDevice->inactive_time >= 0) {
-        ui->inactivitySlider->setSliderPosition(selectedDevice->inactive_time);
-    }
+    ui->inactivitySlider->setSliderPosition(qMax(0, selectedDevice->inactive_time));
 
     clearEqualizerSliders();
     createEqualizerSliders();
 
     ui->equalizerPresetcomboBox->clear();
-    for (EqualizerPreset &preset : selectedDevice->presets_list) {
-        ui->equalizerPresetcomboBox->addItem(preset.name);
+    for (int index = 0; index < selectedDevice->equalizerPresetCount; ++index) {
+        const QString name = selectedDevice->presets_list.value(index).name;
+        ui->equalizerPresetcomboBox->addItem(name.isEmpty() ? tr("Preset %1").arg(index + 1) : name);
     }
     ui->equalizerPresetcomboBox->setCurrentIndex(-1);
     if (selectedDevice->equalizer_preset >= 0) {
@@ -575,12 +598,8 @@ void MainWindow::loadGUIValues()
         ui->rotateOn->setChecked(selectedDevice->rotate_to_mute);
         ui->rotateOff->setChecked(!selectedDevice->rotate_to_mute);
     }
-    if (selectedDevice->mic_mute_led_brightness >= 0) {
-        ui->muteledbrightnessSlider->setSliderPosition(selectedDevice->mic_mute_led_brightness);
-    }
-    if (selectedDevice->mic_volume >= 0) {
-        ui->micvolumeSlider->setSliderPosition(selectedDevice->mic_volume);
-    }
+    ui->muteledbrightnessSlider->setSliderPosition(qMax(0, selectedDevice->mic_mute_led_brightness));
+    ui->micvolumeSlider->setSliderPosition(qMax(0, selectedDevice->mic_volume));
 
     if (selectedDevice->bt_call_volume >= 0) {
         switch (selectedDevice->bt_call_volume) {
@@ -620,6 +639,7 @@ QList<Device *> MainWindow::getSavedDevices()
 
 bool MainWindow::updateSelectedDevice()
 {
+    const bool wasConnected = selectedDevice && selectedDevice->isConnected();
     QString lastStatus = "";
     if (selectedDevice != nullptr){
         lastStatus = selectedDevice->battery.status;
@@ -635,6 +655,9 @@ bool MainWindow::updateSelectedDevice()
 
     setBatteryStatus();
     setChatmixStatus();
+    refreshDeviceStatus();
+    if (settings.applyOnConnect && !wasConnected && selectedDevice && selectedDevice->isConnected())
+        reapplySettings();
     return stillTheSame;
 }
 
@@ -666,7 +689,7 @@ void MainWindow::refreshUpdateBanner(bool headsetControlAvailable)
 // Info Section Events
 void MainWindow::setBatteryStatus()
 {
-    if (selectedDevice == nullptr) {
+    if (selectedDevice == nullptr || !selectedDevice->capabilities.contains(Capability::BATTERY_STATUS)) {
         changeTrayIconTo("headphones");
         return;
     }
@@ -696,13 +719,11 @@ void MainWindow::setBatteryStatus()
             notified = true;
         }
     } else {
-        if (settings.applyOnConnect && (ui->batteryPercentage->text() == tr("Headset Off") || ui->batteryPercentage->text().isEmpty())) {
-            reapplySettings();
-        }
-
-        if (status == "BATTERY_CHARGING" && batteryLevel >= 0) {
-            ui->batteryPercentage->setText(level + tr("% - Charging"));
-            trayIcon->setToolTip(tr("HeadsetControl \r\nBattery: Charging - ") + level + "%");
+        if (status == "BATTERY_CHARGING") {
+            ui->batteryPercentage->setText(batteryLevel >= 0 ? level + tr("% - Charging") : tr("Charging"));
+            trayIcon->setToolTip(batteryLevel >= 0
+                ? tr("HeadsetControl \r\nBattery: Charging - ") + level + "%"
+                : tr("HeadsetControl \r\nBattery: Charging"));
             if (batteryLevel >= 100) {
                 changeTrayIconTo("battery-fully-charged");
                 if (settings.audioNotification) {
@@ -759,8 +780,9 @@ void MainWindow::setChatmixStatus()
 {
     QString chatmixStatus = tr("None");
 
-    if (selectedDevice == nullptr) {
+    if (selectedDevice == nullptr || selectedDevice->chatmix < 0) {
         ui->chatmixvalueLabel->setText(chatmixStatus);
+        ui->chatmixstatusLabel->clear();
         return;
     }
 
@@ -780,7 +802,9 @@ void MainWindow::setChatmixStatus()
 void MainWindow::equalizerPresetChanged()
 {
     int index = ui->equalizerPresetcomboBox->currentIndex();
-    setEqualizerSliders(selectedDevice->presets_list.value(index).values);
+    const auto values = selectedDevice->presets_list.value(index).values;
+    if (!values.isEmpty())
+        setEqualizerSliders(values);
     API.setEqualizerPreset(index);
 }
 
@@ -802,16 +826,14 @@ void MainWindow::createEqualizerSliders()
     int &bands_number = selectedDevice->equalizer.bands_number;
     if (bands_number > 0) {
         for (int i = 0; i < bands_number; ++i) {
-            QSlider *s = new QSlider(Qt::Vertical);
+            auto *s = new ValueSlider;
+            s->setOrientation(Qt::Vertical);
+            s->setValueDisplay(selectedDevice->equalizer.band_step);
             s->setMaximum(selectedDevice->equalizer.band_max / selectedDevice->equalizer.band_step);
             s->setMinimum(selectedDevice->equalizer.band_min / selectedDevice->equalizer.band_step);
             s->setSingleStep(1);
             s->setTickInterval(1 / selectedDevice->equalizer.band_step);
-            if (selectedDevice->equalizer_curve.size() == bands_number) {
-                s->setValue(selectedDevice->equalizer_curve.value(i));
-            } else {
-                s->setValue(selectedDevice->equalizer.band_baseline);
-            }
+            s->setValue(selectedDevice->equalizer.band_baseline / selectedDevice->equalizer.band_step);
 
             equalizerSliders.append(s);
             layout->addWidget(s);
@@ -860,7 +882,8 @@ void MainWindow::setEqualizerSliders(QList<double> values)
 
 void MainWindow::reapplySettings()
 {
-    if (selectedDevice == nullptr || (!settings.reapplyAtInterval && !settings.applyOnConnect) || settings.reapplyCapabilities.empty())
+    if (!selectedDevice || !selectedDevice->isConnected()
+        || (!settings.reapplyAtInterval && !settings.applyOnConnect) || settings.reapplyCapabilities.empty())
         return;
 
     qDebug() << "Reapplying settings...";
@@ -877,6 +900,10 @@ void MainWindow::reapplySettings()
             API.setVolumeLimiter(selectedDevice->volume_limiter, false);
         } else if (cap == "equalizer" && selectedDevice->equalizer_preset != -1) {
             API.setEqualizerPreset(selectedDevice->equalizer_preset, false);
+        } else if (cap == "equalizer" && selectedDevice->equalizer.bands_number > 0
+                   && selectedDevice->equalizer_curve.size() == selectedDevice->equalizer.bands_number
+                   && !selectedDevice->additionalSettings.contains(Capability::PARAMETRIC_EQUALIZER)) {
+            API.setEqualizer(selectedDevice->equalizer_curve, false);
         } else if (cap == "rotate_to_mute" && selectedDevice->rotate_to_mute != -1) {
             API.setRotateToMute(selectedDevice->rotate_to_mute, false);
         } else if (cap == "mic_mute_led" && selectedDevice->mic_mute_led_brightness != -1) {
@@ -888,6 +915,16 @@ void MainWindow::reapplySettings()
         } else if (cap == "bt_volume" && selectedDevice->bt_call_volume != -1) {
             API.setBluetoothCallVolume(selectedDevice->bt_call_volume, false);
         }
+    }
+    for (const auto &setting : additionalDeviceSettings()) {
+        if (!settings.reapplyCapabilities.contains(setting.key))
+            continue;
+        // Setting the color turns the LEDs on, so respect an explicit Lights Off.
+        if (setting.capability == Capability::LIGHT_COLOR && selectedDevice->lights == 0)
+            continue;
+        const QString value = selectedDevice->additionalSettings.value(setting.capability);
+        if (!value.isEmpty())
+            API.applyDeviceSetting(setting.capability, value, false);
     }
 }
 
@@ -904,9 +941,11 @@ void MainWindow::selectDevice()
             Device* d=connectedDevices[index];
             API.setSelectedDevice(d->id_vendor, d->id_product);
             loadDevice();
-            settings.lastSelectedVendorID = selectedDevice->id_vendor;
-            settings.lastSelectedProductID = selectedDevice->id_product;
-            saveSettingstoFile(settings, PROGRAM_SETTINGS_FILEPATH);
+            if (selectedDevice) {
+                settings.lastSelectedVendorID = selectedDevice->id_vendor;
+                settings.lastSelectedProductID = selectedDevice->id_product;
+                saveSettingstoFile(settings, PROGRAM_SETTINGS_FILEPATH);
+            }
         }
     }
     deleteDevices(connectedDevices);
@@ -925,8 +964,11 @@ void MainWindow::editProgramSetting()
     });
     if (settingsW->exec() == QDialog::Accepted) {
         const QString previousChannel = settings.updateChannel;
+        const bool previousTestDevice = settings.testDeviceEnabled;
         settings = settingsW->getSettings();
         saveSettingstoFile(settings, PROGRAM_SETTINGS_FILEPATH);
+        if (settings.testDeviceEnabled != previousTestDevice)
+            restoreSelectedDevice();
         timerGUI->setInterval(settings.msecUpdateIntervalTime);
         if(settings.commandExe != ""){
             timerCommand->stop();

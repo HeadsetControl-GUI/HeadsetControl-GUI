@@ -6,7 +6,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
+
+namespace {
+const QString testVendorId = QStringLiteral("0xf00b");
+const QString testProductId = QStringLiteral("0xa00c");
+}
 
 HeadsetControlAPI::HeadsetControlAPI(const QString& headsetcontrolDirectory)
 {
@@ -19,7 +25,6 @@ HeadsetControlAPI::HeadsetControlAPI(const QString& headsetcontrolDirectory)
         this->headsetcontrolFilePath = headsetcontrolDirectory;
     }
 
-    refreshVersion();
     selectedVendorId="0";
     selectedProductId="0";
 }
@@ -71,18 +76,18 @@ void HeadsetControlAPI::refreshVersion()
     parseOutput(sendCommand({}));
 }
 
-void HeadsetControlAPI::setSelectedDevice(const QString& vendorId, const QString& productId)
+void HeadsetControlAPI::setSelectedDevice(const QString &vendorId, const QString &productId, bool testDevice)
 {
-    if(vendorId == "")
-        selectedVendorId = "0";
-    else
-        selectedVendorId=vendorId;
-    if(productId == "")
-        selectedProductId = "0";
-    else
-        selectedProductId=productId;
+    testDeviceEnabled = testDevice;
+    if (testDevice) {
+        selectedVendorId = testVendorId;
+        selectedProductId = testProductId;
+    } else {
+        selectedVendorId = vendorId.isEmpty() ? "0" : vendorId;
+        selectedProductId = productId.isEmpty() ? "0" : productId;
+    }
 
-    if (selectedDevice != nullptr) delete selectedDevice;
+    delete selectedDevice;
     selectedDevice = getDevice();
 }
 
@@ -150,9 +155,7 @@ Device *HeadsetControlAPI::getDevice()
 
 QList<Device *> HeadsetControlAPI::getConnectedDevices(const QString& vendorId, const QString& productId)
 {
-    QStringList args = QStringList();
-    args << "--device" << vendorId+":"+productId;
-    QString output = sendCommand(args);
+    QString output = sendCommand({}, vendorId + ":" + productId);
     QJsonObject jsonInfo = parseOutput(output);
 
     int device_number = jsonInfo["device_count"].toInt();
@@ -170,8 +173,7 @@ QList<Device *> HeadsetControlAPI::getConnectedDevices(const QString& vendorId, 
     return devices;
 }
 
-// HC rleated functions
-QString HeadsetControlAPI::sendCommand(const QStringList &args_list)
+QString HeadsetControlAPI::sendCommand(const QStringList &args_list, const QString &deviceId)
 {
     const QString executable = findExecutable();
     if (executable.isEmpty()) {
@@ -180,7 +182,11 @@ QString HeadsetControlAPI::sendCommand(const QStringList &args_list)
     QProcess *proc = new QProcess();
     QStringList args = QStringList();
     args << "--output" << "JSON";
-    //args << "--test-device"; //Uncomment this to enable test device
+    // --test-device alone also enumerates physical headsets.
+    if (testDeviceEnabled)
+        args << "--test-device" << "--device" << testVendorId + ":" + testProductId;
+    else if (!deviceId.isEmpty())
+        args << "--device" << deviceId;
     args << args_list;
 
 #ifdef Q_OS_LINUX
@@ -226,12 +232,13 @@ QJsonObject HeadsetControlAPI::parseOutput(
 
 Action HeadsetControlAPI::sendAction(const QStringList &args_list)
 {
-    QStringList args;
-    args << "--device" << selectedVendorId+":"+selectedProductId << args_list;
-    QString output = sendCommand(args);
+    Action action;
+    if (!selectedDevice)
+        return action;
+
+    QString output = sendCommand(args_list, selectedVendorId + ":" + selectedProductId);
     QJsonObject jsonInfo = parseOutput(output);
     QJsonArray actions = jsonInfo["actions"].toArray();
-    Action action;
     if (!actions.isEmpty()) {
         QJsonObject jaction = actions[0].toObject();
 
@@ -239,6 +246,7 @@ Action HeadsetControlAPI::sendAction(const QStringList &args_list)
         action.capability = jaction["capability"].toString();
         action.status = jaction["status"].toString();
         action.error_message = jaction["error_message"].toString();
+        action.value = jaction["value"].toInt(-1);
 
         action.success = action.status == "success";
 
@@ -249,17 +257,55 @@ Action HeadsetControlAPI::sendAction(const QStringList &args_list)
             qDebug() << "Error:\t" << action.error_message;
         }
         qDebug();
+    } else {
+        action.error_message = jsonInfo["error_message"].toString();
     }
 
     return action;
 }
 
+Action HeadsetControlAPI::applyDeviceSetting(Capability capability, const QString &value, bool save)
+{
+    if (!selectedDevice || !selectedDevice->capabilities.contains(capability) || value.isEmpty())
+        return {};
+
+    for (const auto &setting : additionalDeviceSettings()) {
+        if (setting.capability != capability)
+            continue;
+
+        const Action action = sendAction({setting.option, value});
+        if (action.success && save) {
+            selectedDevice->additionalSettings.insert(capability, value);
+            if (capability == Capability::LIGHT_COLOR)
+                selectedDevice->lights = 1;
+            if (capability == Capability::PARAMETRIC_EQUALIZER) {
+                selectedDevice->equalizer_preset = -1;
+                selectedDevice->equalizer_curve.clear();
+            }
+            emit actionSuccesful();
+        }
+        return action;
+    }
+    return {};
+}
+
+QStringList HeadsetControlAPI::parametricFilterTypes()
+{
+    const QString help = sendCommand({"--help"}, selectedVendorId + ":" + selectedProductId);
+    static const QRegularExpression types(R"(Types:\s*([a-z]+(?:,\s*[a-z]+)*))");
+    const QString match = types.match(help).captured(1);
+    return match.split(QRegularExpression(",\\s*"), Qt::SkipEmptyParts);
+}
 
 void HeadsetControlAPI::setSidetone(
     int level, bool emitSignal)
 {
     QStringList args = QStringList() << "--sidetone" << QString::number(level);
     Action a = sendAction(args);
+    if (a.success && selectedDevice->currentSidetone >= 0) {
+        selectedDevice->currentSidetone = a.value >= 0 ? a.value : level;
+        selectedDevice->sidetoneName.clear();
+    }
     if (emitSignal && a.success) {
         selectedDevice->sidetone = level;
         emit actionSuccesful();
@@ -334,6 +380,7 @@ void HeadsetControlAPI::setEqualizer(
     if (emitSignal && a.success) {
         selectedDevice->equalizer_curve = equalizerValues;
         selectedDevice->equalizer_preset = -1;
+        selectedDevice->additionalSettings.remove(Capability::PARAMETRIC_EQUALIZER);
         emit actionSuccesful();
     }
 }
@@ -345,6 +392,7 @@ void HeadsetControlAPI::setEqualizerPreset(
     Action a = sendAction(args);
     if (emitSignal && a.success) {
         selectedDevice->equalizer_preset = number;
+        selectedDevice->additionalSettings.remove(Capability::PARAMETRIC_EQUALIZER);
         emit actionSuccesful();
     }
 }
@@ -405,12 +453,10 @@ void HeadsetControlAPI::setBluetoothCallVolume(
 }
 
 void HeadsetControlAPI::updateChatMix(){
-    if(selectedDevice->capabilities.contains(Capability::CHATMIX_STATUS)){
-        selectedDevice->chatmix = -1;
+    if (!selectedDevice || !selectedDevice->capabilities.contains(Capability::CHATMIX_STATUS)) {
         return;
     }
-    QStringList args = QStringList() << "--device" << selectedVendorId+":"+selectedProductId << "--chatmix" << "--output" << "STANDARD";
-    QString output = sendCommand(args);
+    QString output = sendCommand({"--chatmix", "--output", "STANDARD"}, selectedVendorId + ":" + selectedProductId);
     QString trimmed = output.trimmed();
     int idx = trimmed.lastIndexOf("Chatmix: ");
     if (idx == -1) {
@@ -420,5 +466,7 @@ void HeadsetControlAPI::updateChatMix(){
 
     QString after = trimmed.mid(idx + QStringLiteral("Chatmix: ").length()).trimmed();
 
-    selectedDevice->chatmix = after.toInt();
+    bool ok = false;
+    const int value = after.toInt(&ok);
+    selectedDevice->chatmix = ok ? value : -1;
 }

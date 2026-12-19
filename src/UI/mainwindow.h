@@ -15,6 +15,13 @@
 #include <QTimer>
 #include <QVersionNumber>
 
+class QCheckBox;
+class QComboBox;
+class QFrame;
+class QLabel;
+class QPushButton;
+class QSpinBox;
+
 QT_BEGIN_NAMESPACE
 namespace Ui {
 class MainWindow;
@@ -45,6 +52,7 @@ private:
     QMenu *trayMenu;
     QAction *ledOn;
     QAction *ledOff;
+    QAction *toggleSidetone;
     QTimer *timerGUI;
     QTimer *timerCommand;
     QTimer *timerReapplyConfig;
@@ -67,6 +75,25 @@ private:
     bool equalizerLiveUpdate = false;
 
     void bindEvents();
+    void setupDeviceControls();
+    void loadDeviceControls();
+    void refreshDeviceStatus();
+    void editParametricEqualizer();
+    bool applyDeviceSetting(Capability capability, const QString &value);
+    void showLightColor(const QColor &color);
+
+    QMap<Capability, QFrame *> deviceControlRows;
+    QMap<Capability, QComboBox *> deviceModes;
+    QMap<QString, QCheckBox *> ancButtonModes;
+    QWidget *audioTab = nullptr;
+    QLabel *connectionStatus = nullptr;
+    QLabel *batteryDetails = nullptr;
+    QLabel *sidetoneStatus = nullptr;
+    QLabel *volumeStatus = nullptr;
+    QLabel *microphoneAttachment = nullptr;
+    QLabel *microphoneMute = nullptr;
+    QPushButton *lightColorButton = nullptr;
+    QSpinBox *headsetVolume = nullptr;
 
     //Tray Icon Section
     void changeTrayIconTo(QString iconName);
@@ -89,6 +116,7 @@ private:
     void sendAppNotification(const QString &title, const QString &description, const QString &icon);
 
     //Devices Managing Section
+    void restoreSelectedDevice();
     bool updateSelectedDevice();
     void loadDevice();
     void loadGUIValues();

@@ -77,6 +77,30 @@
         </item>
        </layout>
       </item>
+      <item>
+       <layout class="QHBoxLayout" name="horizontalLayout_testDevice">
+        <item>
+         <widget class="QLabel" name="testDeviceLabel">
+          <property name="text">
+           <string>Use HeadsetControl test device:</string>
+          </property>
+          <property name="buddy">
+           <cstring>testDeviceCheckBox</cstring>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="testDeviceCheckBox">
+          <property name="layoutDirection">
+           <enum>Qt::LayoutDirection::RightToLeft</enum>
+          </property>
+          <property name="toolTip">
+           <string>Send headset commands to the simulated device. Turn this off to return to your headset.</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
      </layout>
     </widget>
    </item>

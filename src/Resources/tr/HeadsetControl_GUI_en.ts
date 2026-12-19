@@ -501,6 +501,14 @@ Battery: Error </source>
 <context>
     <name>settingswindow</name>
     <message>
+        <source>Use HeadsetControl test device:</source>
+        <translation>Use HeadsetControl test device:</translation>
+    </message>
+    <message>
+        <source>Send headset commands to the simulated device. Turn this off to return to your headset.</source>
+        <translation>Send headset commands to the simulated device. Turn this off to return to your headset.</translation>
+    </message>
+    <message>
         <location filename="../../UI/settingswindow.ui" line="14"/>
         <source>Settings</source>
         <translation></translation>

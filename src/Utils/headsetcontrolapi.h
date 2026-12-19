@@ -10,7 +10,8 @@
 class Action
 {
 public:
-    bool success;
+    bool success = false;
+    int value = -1;
     QString capability;
     QString device;
     QString status;
@@ -34,10 +35,12 @@ public:
 
     Device* getSelectedDevice();
 
-    void setSelectedDevice(const QString& vendorId, const QString& productId);
+    void setSelectedDevice(const QString &vendorId, const QString &productId, bool testDevice = false);
     void updateSelectedDevice();
 
     QList<Device *> getConnectedDevices(const QString& vendorId = "0", const QString& productId = "0");
+    Action applyDeviceSetting(Capability capability, const QString &value, bool save = true);
+    QStringList parametricFilterTypes();
 
 private:
     QString headsetcontrolFilePath;
@@ -45,13 +48,14 @@ private:
 
     QString selectedVendorId;
     QString selectedProductId;
+    bool testDeviceEnabled = false;
     Device *selectedDevice = nullptr;
     QString name;
     QString version;
     QString api_version;
     QString hidapi_version;
 
-    QString sendCommand(const QStringList &args_list);
+    QString sendCommand(const QStringList &args_list, const QString &deviceId = {});
     QString findExecutable() const;
     Action sendAction(const QStringList &args_list);
     QJsonObject parseOutput(const QString &output);
