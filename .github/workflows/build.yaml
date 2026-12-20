@@ -30,8 +30,23 @@ jobs:
         run: |
           mkdir build
           cd build
-          qmake ../
+          qmake ../HeadsetControl-GUI.pro CONFIG+=release
           nmake
+
+      - name: Build Windows MSI
+        run: |
+          ./data/windows/deploy-qt.ps1
+          ./data/windows/build-installer.ps1 -Format Msi
+
+      - name: Validate and test Windows MSI
+        run: ./data/windows/test-msi.ps1 -Path ./build/HeadsetControl-GUI_windows_x64.msi
+
+      - name: Upload Windows MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeadsetControl-GUI_windows_x64_msi
+          path: build/HeadsetControl-GUI_windows_x64.msi
+          if-no-files-found: error
 
   build-linux:
     runs-on: ubuntu-latest

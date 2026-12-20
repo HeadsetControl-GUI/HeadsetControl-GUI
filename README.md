@@ -14,6 +14,17 @@ If you are on Linux or Mac and try to build the app and test it, I'd be happy to
 
 ## Installation (Windows)
 
+### MSI
+
+Download `HeadsetControl-GUI_windows_x64.msi` from [GitHub Releases](https://github.com/HeadsetControl-GUI/HeadsetControl-GUI/releases).
+The MSI installs the GUI and HeadsetControl 4.3.0 for all users in `Program Files\HeadsetControl-GUI`
+and adds a Start menu shortcut. Installation and updates to the bundled CLI require administrator access.
+For silent installation, run this command from an elevated terminal in the download folder.
+
+```powershell
+msiexec.exe /i HeadsetControl-GUI_windows_x64.msi /qn /norestart
+```
+
 ### Setup EXE
 
 Download and run `HeadsetControl-GUI_windows_x64_setup.exe` from [GitHub Releases](https://github.com/HeadsetControl-GUI/HeadsetControl-GUI/releases).

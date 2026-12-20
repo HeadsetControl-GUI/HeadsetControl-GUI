@@ -112,10 +112,7 @@ jobs:
 
       - name: Deploy Qt Windows
         if: matrix.os_name == 'windows'
-        run: |
-          New-Item -ItemType Directory -Force build/windows-dist | Out-Null
-          Copy-Item -LiteralPath build/release/HeadsetControl-GUI.exe -Destination build/windows-dist/
-          windeployqt6 --exclude-plugins qsvgicon,qsvg,qico,qjpeg,qgif,qnetworklistmanager,qtuiotouchplugin --no-opengl-sw --no-system-dxc-compiler --no-compiler-runtime --no-translations --no-system-d3d-compiler build/windows-dist/HeadsetControl-GUI.exe
+        run: ./data/windows/deploy-qt.ps1
 
       - name: Create Linux tarball
         if: matrix.os_name == 'linux'
@@ -136,9 +133,13 @@ jobs:
           cd build/windows-dist/
           zip -r ../../HeadsetControl-GUI_${{ matrix.os_name }}_${{ matrix.architecture }}.zip .
 
-      - name: Build Windows installer
+      - name: Build Windows EXE and MSI installers
         if: matrix.os_name == 'windows'
-        run: ./data/windows/build-installer.ps1 -Version $env:GUI_VERSION -OutputDirectory .
+        run: ./data/windows/build-installer.ps1 -Format Both -Version $env:GUI_VERSION -OutputDirectory .
+
+      - name: Validate and test Windows MSI
+        if: matrix.os_name == 'windows'
+        run: ./data/windows/test-msi.ps1 -Path ./HeadsetControl-GUI_windows_x64.msi
 
       - name: Test Windows installer
         if: matrix.os_name == 'windows'
@@ -171,6 +172,7 @@ jobs:
           path: |
             HeadsetControl-GUI_${{ matrix.os_name }}_${{ matrix.architecture }}.zip
             HeadsetControl-GUI_windows_x64_setup.exe
+            HeadsetControl-GUI_windows_x64.msi
             HeadsetControl-GUI_linux_x86_64.AppImage
             HeadsetControl-GUI_linux_x86_64.tar.gz
           if-no-files-found: error
@@ -297,7 +299,7 @@ jobs:
           deb_packages=(HeadsetControl-GUI_*.deb)
           rpm_packages=(HeadsetControl-GUI_*.rpm)
           sha256sum HeadsetControl-GUI_windows_x64.zip HeadsetControl-GUI_linux_x86_64.tar.gz \
-            HeadsetControl-GUI_windows_x64_setup.exe \
+            HeadsetControl-GUI_windows_x64_setup.exe HeadsetControl-GUI_windows_x64.msi \
             HeadsetControl-GUI_linux_x86_64.AppImage HeadsetControl-GUI_linux_x86_64.flatpak \
             "${deb_packages[@]}" "${rpm_packages[@]}" > HeadsetControl-GUI_SHA256SUMS.txt
       - name: Update continuous tag
@@ -320,6 +322,7 @@ jobs:
             dist/HeadsetControl-GUI_*
           body: |
             ## Windows downloads
+            The x64 MSI installs the GUI and HeadsetControl for all users and requires administrator access.
             The x64 setup EXE installs the GUI and HeadsetControl for the current user.
             The portable ZIP is also available.
 
@@ -327,7 +330,7 @@ jobs:
             AppImage for portable use, Flatpak bundle with HeadsetControl included,
             Debian 13 DEB, Fedora 44 RPM, and a tar.gz archive. SHA-256 checksums cover all packages.
 
-            [Source for the HeadsetControl CLI bundled with Windows Setup and Flatpak](https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0).
+            [Source for the HeadsetControl CLI bundled with the Windows installers and Flatpak](https://github.com/Sapd/HeadsetControl/releases/tag/4.3.0).
 
             ## Contributor
             @nicola02nb Maintainer

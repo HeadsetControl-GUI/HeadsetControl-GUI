@@ -1,7 +1,9 @@
 param(
     [ValidatePattern('^[0-9A-Za-z][0-9A-Za-z._+-]*$')]
     [string]$Version = 'dev',
-    [string]$OutputDirectory = "$PSScriptRoot/../../build"
+    [string]$OutputDirectory = "$PSScriptRoot/../../build",
+    [ValidateSet('Exe', 'Msi', 'Both')]
+    [string]$Format = 'Exe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +35,13 @@ Get-VerifiedDownload "$headsetControlRelease/headsetcontrol-4.3.0.tar.gz" "$stag
 tar.exe -xf "$stage/headsetcontrol-source.tar.gz" -C "$stage" headsetcontrol-4.3.0/license
 if ($LASTEXITCODE -ne 0) { throw 'Could not extract the HeadsetControl license.' }
 Copy-Item -LiteralPath "$stage/headsetcontrol-4.3.0/license" -Destination "$stage/HeadsetControl-LICENSE.txt" -Force
+
+if ($Format -ne 'Exe') {
+    dotnet tool install wix --version 5.0.2 --tool-path "$root/build/wix" --allow-roll-forward
+    if ($LASTEXITCODE -ne 0) { throw "WiX installation exited with $LASTEXITCODE." }
+    & "$PSScriptRoot/build-msi.ps1" -Version $Version -OutputDirectory $OutputDirectory
+    if ($Format -eq 'Msi') { return }
+}
 
 $innoBootstrap = Join-Path $stage 'innosetup-7.1.1-x64.exe'
 Get-VerifiedDownload 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' $innoBootstrap `

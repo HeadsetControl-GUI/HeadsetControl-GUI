@@ -1,0 +1,46 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="HeadsetControl-GUI" Manufacturer="HeadsetControl-GUI Contributors"
+           Version="$(ProductVersion)" UpgradeCode="1C0A2FD8-514C-4AD4-A80B-71739D7E7946"
+           Scope="perMachine" InstallerVersion="500">
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of HeadsetControl-GUI is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="HeadsetControl.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\src\Resources\headphones-exe.ico" />
+    <Property Id="ARPPRODUCTICON" Value="HeadsetControl.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/HeadsetControl-GUI/HeadsetControl-GUI" />
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="HeadsetControl-GUI">
+        <Directory Id="LICENSEFOLDER" Name="licenses" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="Application" Directory="INSTALLFOLDER">
+      <Component>
+        <File Source="$(PayloadDir)\HeadsetControl-GUI.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="HeadsetControl-GUI"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="HeadsetControl.ico" />
+        </File>
+      </Component>
+      <Files Include="$(PayloadDir)\**">
+        <Exclude Files="$(PayloadDir)\HeadsetControl-GUI.exe" />
+        <Exclude Files="$(PayloadDir)\headsetcontrol.exe" />
+      </Files>
+      <Files Include="$(DependenciesDir)\runtime\*.dll" />
+      <Component>
+        <File Source="$(DependenciesDir)\headsetcontrol.exe" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="HeadsetControl-GUI" Level="1">
+      <ComponentGroupRef Id="Application" />
+      <Component Directory="LICENSEFOLDER">
+        <File Source="$(DependenciesDir)\HeadsetControl-LICENSE.txt" />
+      </Component>
+      <Component Directory="LICENSEFOLDER">
+        <File Source="$(sys.SOURCEFILEDIR)..\..\LICENSE" Name="HeadsetControl-GUI-LICENSE.txt" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
