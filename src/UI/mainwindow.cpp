@@ -739,7 +739,7 @@ void MainWindow::setBatteryStatus()
                 changeTrayIconTo("battery-charging");
             }
         } else if (status == "BATTERY_AVAILABLE" && batteryLevel >= 0) {
-            ui->batteryPercentage->setText(level + tr("% - Descharging"));
+            ui->batteryPercentage->setText(level + tr("% - Discharging"));
             trayIcon->setToolTip(tr("HeadsetControl \r\nBattery: ") + level + "%");
             if (batteryLevel > 75) {
                 changeTrayIconTo("battery-level-full");
