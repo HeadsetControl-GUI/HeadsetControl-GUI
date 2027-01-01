@@ -379,7 +379,7 @@ Cuffie Spente</translation>
     </message>
     <message>
         <location filename="../../UI/mainwindow.cpp" line="668"/>
-        <source>% - Descharging</source>
+        <source>% - Discharging</source>
         <translation>% - Batteria in scarica</translation>
     </message>
     <message>
