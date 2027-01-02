@@ -10,21 +10,18 @@
 #include <QStandardPaths>
 
 namespace {
+#ifdef Q_OS_WIN
+const QString defaultExecutable = QStringLiteral("headsetcontrol.exe");
+#else
+const QString defaultExecutable = QStringLiteral("headsetcontrol");
+#endif
 const QString testVendorId = QStringLiteral("0xf00b");
 const QString testProductId = QStringLiteral("0xa00c");
 }
 
 HeadsetControlAPI::HeadsetControlAPI(const QString& headsetcontrolDirectory)
+    : headsetcontrolFilePath(headsetcontrolDirectory.isEmpty() ? defaultExecutable : headsetcontrolDirectory)
 {
-    if (headsetcontrolDirectory == ""){
-        this->headsetcontrolFilePath = "headsetcontrol";
-#ifdef Q_OS_WIN
-        this->headsetcontrolFilePath += ".exe";
-#endif
-    } else {
-        this->headsetcontrolFilePath = headsetcontrolDirectory;
-    }
-
     selectedVendorId="0";
     selectedProductId="0";
 }
@@ -46,8 +43,8 @@ bool HeadsetControlAPI::areApiAvailable()
 
 QString HeadsetControlAPI::findExecutable() const
 {
-#ifdef Q_OS_LINUX
-    if (headsetcontrolFilePath == "headsetcontrol") {
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+    if (headsetcontrolFilePath == defaultExecutable) {
         const QString installed = QStandardPaths::findExecutable(managedHeadsetControlPath());
         if (!installed.isEmpty()) {
             return installed;

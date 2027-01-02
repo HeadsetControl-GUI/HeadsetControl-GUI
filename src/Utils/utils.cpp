@@ -203,15 +203,34 @@ bool setOSRunOnStartup(bool enable)
 #endif
 }
 
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 QString managedHeadsetControlPath()
 {
+#ifdef Q_OS_WIN
+    // Leave the machine-wide MSI payload intact, even when running elevated.
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    bool inProgramFiles = false;
+    for (const char *variable : {"ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"}) {
+        const QString root = qEnvironmentVariable(variable);
+        if (!root.isEmpty() && appDir.absolutePath().startsWith(
+                QDir(root).absolutePath() + '/', Qt::CaseInsensitive)) {
+            inProgramFiles = true;
+            break;
+        }
+    }
+    if (!inProgramFiles) {
+        return appDir.filePath("headsetcontrol.exe");
+    }
+    const QString relativePath = "bin/headsetcontrol.exe";
+#else
+    const QString relativePath = "bin/headsetcontrol.AppImage";
+#endif
     const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    return appData.isEmpty() ? QString() : QDir(appData).filePath("bin/headsetcontrol.AppImage");
+    return appData.isEmpty() ? QString() : QDir(appData).filePath(relativePath);
 }
 #endif
 
-bool installHeadsetControl(const QString &channel, const QString &destDir, QString *errorMessage)
+bool installHeadsetControl(const QString &channel, QString *errorMessage)
 {
     if (errorMessage) {
         errorMessage->clear();
@@ -228,14 +247,13 @@ bool installHeadsetControl(const QString &channel, const QString &destDir, QStri
     const QString releasePath = channel == "continuous" ? "download/continuous" : "latest/download";
 #ifdef Q_OS_WIN
     const QString assetName = "headsetcontrol-windows-x86_64.exe";
-    const QString filePath = QDir(destDir).filePath("headsetcontrol.exe");
 #else
-    Q_UNUSED(destDir);
     if (QSysInfo::currentCpuArchitecture() != "x86_64") {
         return fail("The Linux HeadsetControl download is available for x86-64 only.");
     }
 
     const QString assetName = "headsetcontrol-x86_64.AppImage";
+#endif
     const QString filePath = managedHeadsetControlPath();
     if (filePath.isEmpty()) {
         return fail("Could not locate a writable directory for HeadsetControl.");
@@ -244,7 +262,6 @@ bool installHeadsetControl(const QString &channel, const QString &destDir, QStri
     if (!QDir().mkpath(installDir)) {
         return fail(QString("Cannot create the HeadsetControl directory: %1").arg(installDir));
     }
-#endif
     const QString url = QString("https://github.com/Sapd/HeadsetControl/releases/%1/%2")
                             .arg(releasePath, assetName);
 
@@ -273,30 +290,42 @@ bool installHeadsetControl(const QString &channel, const QString &destDir, QStri
     if (data.isEmpty()) {
         return fail(QString("The download was empty.\nURL: %1").arg(url));
     }
-#ifdef Q_OS_LINUX
+    QStringList versionArgs{"--version"};
+#ifdef Q_OS_WIN
+    if (!data.startsWith("MZ")) {
+        return fail(QString("The download is not a Windows executable.\nURL: %1").arg(url));
+    }
+#else
     if (!data.startsWith("\177ELF") || data.mid(8, 3) != "AI\002") {
         return fail(QString("The download is not a Linux AppImage.\nURL: %1").arg(url));
     }
-
+    versionArgs.prepend("--appimage-extract-and-run");
     const auto executablePermissions = QFileDevice::ReadOwner | QFileDevice::WriteOwner
                                        | QFileDevice::ExeOwner;
+#endif
+    // Verify that the new CLI runs before replacing a working version.
     QTemporaryDir stage(QDir(installDir).filePath(".headsetcontrol-XXXXXX"));
     if (!stage.isValid()) {
         return fail(QString("Cannot create a temporary HeadsetControl directory: %1")
                         .arg(stage.errorString()));
     }
 
-    QFile candidate(stage.filePath("headsetcontrol.AppImage"));
-    if (!candidate.open(QIODevice::WriteOnly) || candidate.write(data) != data.size() || !candidate.flush()
-        || !candidate.setPermissions(executablePermissions)) {
+    QFile candidate(stage.filePath(QFileInfo(filePath).fileName()));
+    if (!candidate.open(QIODevice::WriteOnly) || candidate.write(data) != data.size() || !candidate.flush()) {
         return fail(QString("Cannot prepare the downloaded HeadsetControl: %1")
                         .arg(candidate.errorString()));
     }
+#ifdef Q_OS_LINUX
+    if (!candidate.setPermissions(executablePermissions)) {
+        return fail(QString("Cannot make the downloaded HeadsetControl executable: %1")
+                        .arg(candidate.errorString()));
+    }
+#endif
     // Linux cannot execute a file while it is open for writing.
     candidate.close();
 
     QProcess probe;
-    probe.start(candidate.fileName(), {"--appimage-extract-and-run", "--version"});
+    probe.start(candidate.fileName(), versionArgs);
     if (!probe.waitForFinished(15000)) {
         return fail(QString("Could not start the downloaded HeadsetControl: %1")
                         .arg(probe.errorString()));
@@ -309,6 +338,7 @@ bool installHeadsetControl(const QString &channel, const QString &destDir, QStri
                         .arg(probe.exitCode())
                         .arg(details.isEmpty() ? reportedVersion : details));
     }
+#ifdef Q_OS_LINUX
     if (!file.setPermissions(executablePermissions)) {
         return fail(QString("Cannot make %1 executable: %2").arg(filePath, file.errorString()));
     }
@@ -320,7 +350,6 @@ bool installHeadsetControl(const QString &channel, const QString &destDir, QStri
     return true;
 #elif defined(Q_OS_MACOS)
     Q_UNUSED(channel);
-    Q_UNUSED(destDir);
     // On macOS we use Homebrew as recommended by the user.
     // We try to find brew in common locations since GUI apps might not have it in PATH.
     QString brewPath = "/usr/local/bin/brew";
@@ -357,7 +386,6 @@ bool installHeadsetControl(const QString &channel, const QString &destDir, QStri
     return true;
 #else
     Q_UNUSED(channel);
-    Q_UNUSED(destDir);
     return fail("Automatic HeadsetControl downloads are unavailable on this platform.");
 #endif
 }

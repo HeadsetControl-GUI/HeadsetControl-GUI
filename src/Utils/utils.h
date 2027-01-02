@@ -9,11 +9,10 @@ bool isNewerReleaseVersion(const QString &installedVersion, const QString &relea
 
 bool fileExists(const QString &filepath);
 
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 QString managedHeadsetControlPath();
 #endif
-bool installHeadsetControl(const QString &channel, const QString &destDir,
-                           QString *errorMessage = nullptr);
+bool installHeadsetControl(const QString &channel, QString *errorMessage = nullptr);
 
 bool openFileExplorer(const QString &path);
 
